@@ -120,6 +120,24 @@ Um *exemplo* de uma base do Orion preenchida com *um* tanque pode ser encontrado
 [[file:Entidades/2026-11-21_17-10-54_screenshot.png]]
 
 
+
+* O painel de observabilidade
+
+Desenvolvido utilizando a ferramenta de observabilidade [[https://grafana.com][Grafana]], o painel da fazenda de piscicultura tem o objetivo de responder as perguntas realizadas na tabela [[tab:perguntas]].
+
+#+NAME: tab:perguntas 
+| Pergunta                              | Para quem?           |
+|---------------------------------------+----------------------|
+| A água está quente demais?            | Operador/Piscicultor |
+| Há oxigênio suficiente na água?       | Operador/Piscicultor |
+| Há sal demais na água?                | Operador/Piscicultor |
+| O pH da água está desbalanceado?      | Operador/Piscicultor |
+| Como a água reagiu à bomba de água?   | Técnico              |
+| Como a água reagiu ao aerador?        | Técnico              |
+| Algum dispositivo parou de funcionar? | Manutenção           |
+|---------------------------------------+----------------------|
+
+
 * Dependências
 
 1. =docker= ou =podman= instalado no sistema;
