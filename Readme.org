@@ -130,12 +130,23 @@ Desenvolvido utilizando a ferramenta de observabilidade [[https://grafana.com][G
 |---------------------------------------+----------------------|
 | A água está quente demais?            | Operador/Piscicultor |
 | Há oxigênio suficiente na água?       | Operador/Piscicultor |
-| Há sal demais na água?                | Operador/Piscicultor |
 | O pH da água está desbalanceado?      | Operador/Piscicultor |
+| Há sal demais na água?                | Operador/Piscicultor |
 | Como a água reagiu à bomba de água?   | Técnico              |
 | Como a água reagiu ao aerador?        | Técnico              |
 | Algum dispositivo parou de funcionar? | Manutenção           |
 |---------------------------------------+----------------------|
+
+
+** Protótipo do painel
+:PROPERTIES:
+:ID:       ce55f67a-494e-4b98-a82d-5390431afc6e
+:END:
+
+Observado na figura [[fig:prototipoPainel]], o protótipo apresenta a visualização que será construída no *Grafana* baseado nas perguntas realizadas na tabela [[tab:perguntas]].
+
+#+NAME: fig:prototipoPainel
+[[file:O_painel_de_observabilidade/2026-11-30_00-58-20_screenshot.png]]
 
 
 * Dependências
