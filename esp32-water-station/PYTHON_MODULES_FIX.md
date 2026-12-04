@@ -1,26 +1,49 @@
 # 📊 Resumo das Correções - Módulos Python e APIs
 
-## ✅ Problema Resolvido
+## ✅ Problemas Resolvidos
 
-O erro `ModuleNotFoundError: No module named 'sensors'` foi causado pelo uso de **imports absolutos** em arquivos dentro da estrutura de pacotes Python. 
+### 1️⃣ **Problema Original - ModuleNotFoundError**
+O erro `ModuleNotFoundError: No module named 'sensors'` foi causado pelo uso de **imports absolutos** em arquivos dentro da estrutura de pacotes Python.
+
+### 2️⃣ **Problema Secundário - Relative Import (RESOLVIDO)**
+Após a primeira correção, surgia o erro: `ImportError: attempted relative import with no known parent package`
+
+Isso ocorria quando:
+- Você tentava executar o arquivo diretamente: `python salinityLevel.py`
+- Python não reconhecia a estrutura de pacotes
+
+**Solução implementada**: Sistema de import inteligente com fallback
 
 ### Antes (❌ Causava erro):
 ```python
-from sensors.shared.tanqueConfig import TanqueConfig
+from sensors.shared.tanqueConfig import TanqueConfig  # ❌ Erro com imports relativos
+from ..shared.tanqueConfig import TanqueConfig        # ❌ Erro com execução direta
 ```
 
-### Depois (✅ Funciona corretamente):
+### Depois (✅ Funciona em ambas as situações):
 ```python
-from ..shared.tanqueConfig import TanqueConfig
+# Support both relative imports (uvicorn) and direct script execution
+try:
+    from ..shared.tanqueConfig import TanqueConfig     # ✓ Funciona com uvicorn
+except ImportError:
+    # Fallback para execução direta do script
+    sys.path.insert(0, str(Path(__file__).parent.parent))
+    from shared.tanqueConfig import TanqueConfig       # ✓ Funciona com python direto
 ```
 
 ---
 
 ## 🔄 Alterações Realizadas
 
-### 1. **Imports Relativos**
-- `oxygenLevel.py`: Convertido para import relativo `from ..shared.tanqueConfig`
-- `salinityLevel.py`: Convertido para import relativo `from ..shared.tanqueConfig`
+### 1. **Imports Relativos com Fallback**
+- `oxygenLevel.py`: Sistema inteligente de imports com try/except
+- `salinityLevel.py`: Sistema inteligente de imports com try/except
+- Suporta tanto uvicorn quanto execução direta
+
+**Como funciona**:
+1. Primeiro tenta import relativo (para uvicorn): `from ..shared import TanqueConfig`
+2. Se falhar, adiciona o diretório ao sys.path e tenta import absoluto
+3. Isso permite executar de qualquer forma!
 
 ### 2. **Estrutura de Módulos Python**
 Criados arquivos `__init__.py` em:
@@ -35,13 +58,19 @@ Criados arquivos `__init__.py` em:
 - Movido `tanqueConfig.py` para `src/sensors/shared/`
 - Reutilizável por todas as classes de sensores
 
-### 4. **APIs FastAPI Implementadas**
-Ambos os sensores agora expõem endpoints HTTP:
+### 4. **APIs FastAPI Implementadas com Import Inteligente**
+Ambos os sensores agora expõem endpoints HTTP e suportam múltiplas formas de execução:
 
 #### **API de Oxigênio Dissolvido**
 ```bash
-# Iniciar servidor
+# Forma 1: Uvicorn (Recomendada)
 python -m uvicorn src.sensors.oxygenLevel.oxygenLevel:app --reload --host 0.0.0.0 --port 8000
+
+# Forma 2: Execução direta
+python src/sensors/oxygenLevel/oxygenLevel.py
+
+# Forma 3: Python -m
+python -m src.sensors.oxygenLevel.oxygenLevel
 ```
 
 **Endpoints:**
@@ -52,8 +81,14 @@ python -m uvicorn src.sensors.oxygenLevel.oxygenLevel:app --reload --host 0.0.0.
 
 #### **API de Salinidade**
 ```bash
-# Iniciar servidor
+# Forma 1: Uvicorn (Recomendada)
 python -m uvicorn src.sensors.salinity.salinityLevel:app --reload --host 0.0.0.0 --port 8001
+
+# Forma 2: Execução direta
+python src/sensors/salinity/salinityLevel.py
+
+# Forma 3: Python -m
+python -m src.sensors.salinity.salinityLevel
 ```
 
 **Endpoints:**
