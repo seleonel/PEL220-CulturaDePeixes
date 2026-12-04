@@ -1,9 +1,18 @@
 import math
 import os
+import sys
 import time
 from datetime import datetime, timezone
 from typing import Any, Optional
-from sensors.shared.provedor_dados_climaticos import buscar_clima
+from pathlib import Path
+
+try:
+    from ..shared.provedor_dados_climaticos import buscar_clima
+except ImportError:
+    # Fallback para execução direta
+    sys.path.insert(0, str(Path(__file__).parent.parent))
+    from shared.provedor_dados_climaticos import buscar_clima
+
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse

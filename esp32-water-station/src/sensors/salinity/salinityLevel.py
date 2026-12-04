@@ -13,10 +13,12 @@ from pydantic import BaseModel
 # Support both relative imports (uvicorn) and direct script execution
 try:
     from ..shared.tanqueConfig import TanqueConfig
+    from ..shared.provedor_dados_climaticos import buscar_clima
 except ImportError:
     # Fallback para execução direta do script
     sys.path.insert(0, str(Path(__file__).parent.parent))
     from shared.tanqueConfig import TanqueConfig
+    from shared.provedor_dados_climaticos import buscar_clima
 
 load_dotenv()
 
@@ -252,8 +254,8 @@ def health_check():
 
 @app.get("/salinity-level", response_model=SalinityLevelResponse, tags=["Sensors"])
 def get_salinity_level(
-    hora_dia: float = 12.0,
-    temp_c: float = 26.0,
+    hora_dia: Optional[float] = None,
+    temp_c: Optional[float] = None,
     biomassa_kg: float = 800.0,
     peso_medio_peixe_g: float = 350.0,
     nivel_algas: float = 0.6,
@@ -265,11 +267,13 @@ def get_salinity_level(
     """
     Retorna o nível de salinidade em tempo real.
     
+    Se temperatura ou hora não forem fornecidas, busca dados climáticos em tempo real.
+    
     **Parâmetros:**
-    - `hora_dia`: Hora do dia (0-24)
-    - `temp_c`: Temperatura da água em °C
-    - `biomassa_kg`: Biomassa total de peixes em kg
-    - `peso_medio_peixe_g`: Peso médio dos peixes em gramas
+    - `hora_dia`: Hora do dia (0-24) - usa hora atual se não fornecido
+    - `temp_c`: Temperatura da água em °C - usa clima real se não fornecido
+    - `biomassa_kg`: Biomassa total de peixes em kg (default: 800)
+    - `peso_medio_peixe_g`: Peso médio dos peixes em gramas (default: 350)
     - `nivel_algas`: Nível de algas (0.0 a 1.0)
     - `horas_desde_alimentacao`: Horas desde a última alimentação
     - `vazao_renovacao_m3_h`: Vazão de renovação de água (m³/h)
@@ -286,6 +290,18 @@ def get_salinity_level(
     - `hora`: Hora simulada
     """
     try:
+        # Se temperatura não foi fornecida, busca do clima real
+        if temp_c is None:
+            try:
+                clima = buscar_clima()
+                temp_c = float(clima.get("temperature", 26.0))
+            except Exception:
+                temp_c = 26.0  # Fallback
+        
+        # Se hora não foi fornecida, usa hora atual
+        if hora_dia is None:
+            hora_dia = float(datetime.now().hour)
+        
         sensor = get_sensor()
         resultado = sensor.step(
             dt_segundos=3600,

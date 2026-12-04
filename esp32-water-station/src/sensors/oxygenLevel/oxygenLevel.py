@@ -13,10 +13,12 @@ from pydantic import BaseModel
 # Support both relative imports (uvicorn) and direct script execution
 try:
     from ..shared.tanqueConfig import TanqueConfig
+    from ..shared.provedor_dados_climaticos import buscar_clima
 except ImportError:
     # Fallback para execução direta do script
     sys.path.insert(0, str(Path(__file__).parent.parent))
     from shared.tanqueConfig import TanqueConfig
+    from shared.provedor_dados_climaticos import buscar_clima
 
 load_dotenv()
 
@@ -237,8 +239,8 @@ def health_check():
 
 @app.get("/oxygen-level", response_model=OxygenLevelResponse, tags=["Sensors"])
 def get_oxygen_level(
-    hora_dia: float = 12.0,
-    temp_c: float = 26.0,
+    hora_dia: Optional[float] = None,
+    temp_c: Optional[float] = None,
     biomassa_kg: float = 800.0,
     peso_medio_peixe_g: float = 350.0,
     aerador_ligado: bool = False,
@@ -247,25 +249,27 @@ def get_oxygen_level(
     horas_desde_alimentacao: float = 6.0,
     vazao_renovacao_m3_h: float = 0.0,
     od_agua_entrada_mg_l: float = 7.0,
-    vento_m_s: float = 1.5,
-    cobertura_nuvens: float = 0.1,
+    vento_m_s: Optional[float] = None,
+    cobertura_nuvens: Optional[float] = None,
 ):
     """
     Retorna o nível de oxigênio dissolvido (OD) em tempo real.
     
+    Se temperatura ou hora não forem fornecidas, busca dados climáticos em tempo real.
+    
     **Parâmetros:**
-    - `hora_dia`: Hora do dia (0-24)
-    - `temp_c`: Temperatura da água em °C
-    - `biomassa_kg`: Biomassa total de peixes em kg
-    - `peso_medio_peixe_g`: Peso médio dos peixes em gramas
+    - `hora_dia`: Hora do dia (0-24) - usa hora atual se não fornecido
+    - `temp_c`: Temperatura da água em °C - usa clima real se não fornecido
+    - `biomassa_kg`: Biomassa total de peixes em kg (default: 800)
+    - `peso_medio_peixe_g`: Peso médio dos peixes em gramas (default: 350)
     - `aerador_ligado`: Se o aerador está ligado (true/false)
     - `nivel_algas`: Nível de algas (0.0 a 1.0)
     - `carga_organica`: Carga orgânica no tanque (0.0 a 1.0)
     - `horas_desde_alimentacao`: Horas desde a última alimentação
     - `vazao_renovacao_m3_h`: Vazão de renovação de água (m³/h)
     - `od_agua_entrada_mg_l`: OD da água de entrada (mg/L)
-    - `vento_m_s`: Velocidade do vento (m/s)
-    - `cobertura_nuvens`: Cobertura de nuvens (0.0 a 1.0)
+    - `vento_m_s`: Velocidade do vento (m/s) - usa clima real se não fornecido
+    - `cobertura_nuvens`: Cobertura de nuvens (0.0 a 1.0) - usa clima real se não fornecido
     
     **Retorno:**
     - `od_sensor_mg_l`: Leitura do sensor (mg/L)
@@ -277,6 +281,37 @@ def get_oxygen_level(
     - `hora`: Hora simulada
     """
     try:
+        # Se temperatura não foi fornecida, busca do clima real
+        if temp_c is None:
+            try:
+                clima = buscar_clima()
+                temp_c = float(clima.get("temperature", 26.0))
+            except Exception:
+                temp_c = 26.0  # Fallback
+        
+        # Se hora não foi fornecida, usa hora atual
+        if hora_dia is None:
+            hora_dia = float(datetime.now().hour)
+        
+        # Se vento não foi fornecido, busca do clima real
+        if vento_m_s is None:
+            try:
+                clima = buscar_clima()
+                # Converter de m/s para valores típicos
+                vento_m_s = float(clima.get("windSpeed", 1.5))
+            except Exception:
+                vento_m_s = 1.5  # Fallback
+        
+        # Se cobertura de nuvens não foi fornecida, estima do clima real
+        if cobertura_nuvens is None:
+            try:
+                clima = buscar_clima()
+                # Estimar cobertura de nuvens da umidade relativa
+                umidade = float(clima.get("relativeHumidity", 0.5))
+                cobertura_nuvens = max(0.0, min(1.0, umidade * 1.2 - 0.2))
+            except Exception:
+                cobertura_nuvens = 0.1  # Fallback
+        
         sensor = get_sensor()
         resultado = sensor.step(
             dt_segundos=3600,  # 1 hora por requisição
