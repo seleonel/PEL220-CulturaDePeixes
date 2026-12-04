@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from tanqueConfig import TanqueConfig
+from ..shared.tanqueConfig import TanqueConfig
 
 load_dotenv()
 
