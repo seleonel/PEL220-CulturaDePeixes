@@ -1,14 +1,22 @@
 import json
 import math
 import random
+import sys
 from dataclasses import dataclass
 from typing import Optional
 from datetime import datetime
+from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from ..shared.tanqueConfig import TanqueConfig
+# Support both relative imports (uvicorn) and direct script execution
+try:
+    from ..shared.tanqueConfig import TanqueConfig
+except ImportError:
+    # Fallback para execução direta do script
+    sys.path.insert(0, str(Path(__file__).parent.parent))
+    from shared.tanqueConfig import TanqueConfig
 
 load_dotenv()
 
