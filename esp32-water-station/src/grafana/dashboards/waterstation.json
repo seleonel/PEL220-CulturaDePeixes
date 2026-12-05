@@ -1,0 +1,129 @@
+{
+  "uid": "waterstation-ws001",
+  "title": "Tanque T001 - WaterStation",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Temperatura da agua",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "mysql",
+        "uid": "piscicultura-mysql"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawSql": "SELECT CAST(recvTimeTs AS UNSIGNED)/1000 AS time, CAST(attrValue AS DECIMAL(10,3)) AS value FROM `urn_ngsi-ld_WaterStation_WS001_WaterStation` WHERE attrName = 'waterTemperature' AND $__unixEpochFilter(CAST(recvTimeTs AS UNSIGNED)/1000) ORDER BY recvTimeTs ASC",
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Oxigenio dissolvido",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "mysql",
+        "uid": "piscicultura-mysql"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawSql": "SELECT CAST(recvTimeTs AS UNSIGNED)/1000 AS time, CAST(attrValue AS DECIMAL(10,3)) AS value FROM `urn_ngsi-ld_WaterStation_WS001_WaterStation` WHERE attrName = 'oxygenLevel' AND $__unixEpochFilter(CAST(recvTimeTs AS UNSIGNED)/1000) ORDER BY recvTimeTs ASC",
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "pH",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      },
+      "datasource": {
+        "type": "mysql",
+        "uid": "piscicultura-mysql"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawSql": "SELECT CAST(recvTimeTs AS UNSIGNED)/1000 AS time, CAST(attrValue AS DECIMAL(10,3)) AS value FROM `urn_ngsi-ld_WaterStation_WS001_WaterStation` WHERE attrName = 'phLevel' AND $__unixEpochFilter(CAST(recvTimeTs AS UNSIGNED)/1000) ORDER BY recvTimeTs ASC",
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Salinidade",
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 9
+      },
+      "datasource": {
+        "type": "mysql",
+        "uid": "piscicultura-mysql"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawSql": "SELECT CAST(recvTimeTs AS UNSIGNED)/1000 AS time, CAST(attrValue AS DECIMAL(10,3)) AS value FROM `urn_ngsi-ld_WaterStation_WS001_WaterStation` WHERE attrName = 'salinityLevel' AND $__unixEpochFilter(CAST(recvTimeTs AS UNSIGNED)/1000) ORDER BY recvTimeTs ASC",
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "options": {}
+    }
+  ]
+}

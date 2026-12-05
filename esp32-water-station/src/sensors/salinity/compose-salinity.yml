@@ -1,0 +1,15 @@
+services:
+  salinity-sensor:
+    build:
+      context: .
+      dockerfile: sensors/salinity/Dockerfile.salinity
+    container_name: salinity-sensor
+    environment:
+      ESP32_URL: http://esp32-waterstation:8080/telemetry
+      SENSOR_ID: salinity001
+      TANK_ID: T001
+      SEND_INTERVAL: "5"
+      SEND_TIMEOUT: "3"
+    ports:
+      - "8004:8001"
+    restart: unless-stopped

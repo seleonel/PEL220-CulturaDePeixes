@@ -1,4 +1,8 @@
 import json
+import os
+import threading
+import urllib.request
+from contextlib import asynccontextmanager
 import math
 import random
 import sys
@@ -322,6 +326,52 @@ def get_sensor() -> SimuladorSensorPH:
     return sensor_instance
 
 
+# Sincroniza os passos do simulador entre requisicoes e publicacao.
+_ph_lock = threading.RLock()
+_original_step = SimuladorSensorPH.step
+
+def _safe_step(self, *args, **kwargs):
+    with _ph_lock:
+        return _original_step(self, *args, **kwargs)
+
+SimuladorSensorPH.step = _safe_step
+
+ESP32_URL = os.getenv("ESP32_URL", "http://esp32-waterstation:8080/telemetry")
+SENSOR_ID = os.getenv("SENSOR_ID", "ph001")
+TANK_ID = os.getenv("TANK_ID", "T001")
+SEND_INTERVAL = max(1.0, float(os.getenv("SEND_INTERVAL", "5")))
+SEND_TIMEOUT = float(os.getenv("SEND_TIMEOUT", "3"))
+_stop = threading.Event()
+
+
+def enviar_medicoes():
+    while not _stop.is_set():
+        try:
+            leitura = get_ph_level()
+            payload = {"sensor": "ph", "sensorId": SENSOR_ID,
+                       "tankId": TANK_ID, "value": leitura.ph_sensor}
+            request = urllib.request.Request(
+                ESP32_URL, data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(request, timeout=SEND_TIMEOUT) as response:
+                print("[ph] ESP32 HTTP", response.status, payload, flush=True)
+        except Exception as error:
+            print("[ph] Erro na leitura/envio; proximo ciclo:", error, flush=True)
+        _stop.wait(SEND_INTERVAL)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    _stop.clear()
+    worker = threading.Thread(target=enviar_medicoes, daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        _stop.set()
+        worker.join(timeout=SEND_TIMEOUT + 1)
+
+
 # ============================================================================
 # FastAPI App
 # ============================================================================
@@ -330,6 +380,7 @@ app = FastAPI(
     title="Water Station - pH Level Sensor API",
     description="API de simulação de sensor de pH em tanque de aquicultura",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 # Inicializa o sensor na startup

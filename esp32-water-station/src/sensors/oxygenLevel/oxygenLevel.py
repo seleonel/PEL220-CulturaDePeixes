@@ -1,4 +1,5 @@
 import json
+import os
 import math
 import random
 import sys
@@ -204,6 +205,61 @@ class SimuladorSensorOD:
         }
 
 
+# O estado do sensor e compartilhado entre endpoints e emissor periodico.
+_step_lock = threading.RLock()
+_original_step = SimuladorSensorOD.step
+
+def _synchronized_step(self, *args, **kwargs):
+    with _step_lock:
+        return _original_step(self, *args, **kwargs)
+
+SimuladorSensorOD.step = _synchronized_step
+
+ESP32_URL = os.getenv("ESP32_URL", "http://esp32-waterstation:8080/telemetry")
+SENSOR_ID = os.getenv("SENSOR_ID", "oxygen001")
+TANK_ID = os.getenv("TANK_ID", "T001")
+SEND_INTERVAL = max(1.0, float(os.getenv("SEND_INTERVAL", "5")))
+SEND_TIMEOUT = float(os.getenv("SEND_TIMEOUT", "3"))
+_stop_sender = threading.Event()
+
+
+def enviar_medicoes():
+    while not _stop_sender.is_set():
+        try:
+            # Reutiliza o endpoint original e sua logica de calculo.
+            # Nota: cada leitura avanca 3600 s de tempo SIMULADO.
+            leitura = get_oxygen_level()
+            payload = {
+                "sensor": "oxygen",
+                "sensorId": SENSOR_ID,
+                "tankId": TANK_ID,
+                "value": leitura.od_sensor_mg_l,
+            }
+            request = urllib.request.Request(
+                ESP32_URL,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=SEND_TIMEOUT) as response:
+                print("[oxygen] ESP32 HTTP", response.status, payload, flush=True)
+        except Exception as error:
+            print("[oxygen] Falha na leitura ou envio; tentando novamente:", error, flush=True)
+        _stop_sender.wait(SEND_INTERVAL)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    _stop_sender.clear()
+    worker = threading.Thread(target=enviar_medicoes, daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        _stop_sender.set()
+        worker.join(timeout=SEND_TIMEOUT + 1)
+
+
 # ============================================================================
 # FastAPI Application e Endpoints
 # ============================================================================
@@ -211,7 +267,8 @@ class SimuladorSensorOD:
 app = FastAPI(
     title="Water Station - Oxygen Level Sensor",
     description="API para monitoramento de oxigênio dissolvido em tanques de aquicultura",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 # Instância global do sensor (pode ser gerenciada melhor com dependency injection)

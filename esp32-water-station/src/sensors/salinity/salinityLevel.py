@@ -1,4 +1,8 @@
 import json
+import os
+import threading
+import urllib.request
+from contextlib import asynccontextmanager
 import math
 import random
 import sys
@@ -219,6 +223,60 @@ class SimuladorSensorSalinidade:
         }
 
 
+# Evita passos simultaneos no mesmo estado fisico do sensor.
+_salinity_lock = threading.RLock()
+_original_step = SimuladorSensorSalinidade.step
+
+def _safe_step(self, *args, **kwargs):
+    with _salinity_lock:
+        return _original_step(self, *args, **kwargs)
+
+SimuladorSensorSalinidade.step = _safe_step
+
+ESP32_URL = os.getenv("ESP32_URL", "http://esp32-waterstation:8080/telemetry")
+SENSOR_ID = os.getenv("SENSOR_ID", "salinity001")
+TANK_ID = os.getenv("TANK_ID", "T001")
+SEND_INTERVAL = max(1.0, float(os.getenv("SEND_INTERVAL", "5")))
+SEND_TIMEOUT = float(os.getenv("SEND_TIMEOUT", "3"))
+_stop_sender = threading.Event()
+
+
+def enviar_medicoes():
+    while not _stop_sender.is_set():
+        try:
+            # Reaproveita o calculo original. Cada chamada avanca 3600 s simulados.
+            leitura = get_salinity_level()
+            payload = {
+                "sensor": "salinity",
+                "sensorId": SENSOR_ID,
+                "tankId": TANK_ID,
+                "value": leitura.salinidade_sensor_psu,
+            }
+            request = urllib.request.Request(
+                ESP32_URL,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=SEND_TIMEOUT) as response:
+                print("[salinity] ESP32 HTTP", response.status, payload, flush=True)
+        except Exception as error:
+            print("[salinity] Falha na leitura/envio; nova tentativa:", error, flush=True)
+        _stop_sender.wait(SEND_INTERVAL)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    _stop_sender.clear()
+    worker = threading.Thread(target=enviar_medicoes, daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        _stop_sender.set()
+        worker.join(timeout=SEND_TIMEOUT + 1)
+
+
 # ============================================================================
 # FastAPI Application e Endpoints
 # ============================================================================
@@ -226,7 +284,8 @@ class SimuladorSensorSalinidade:
 app = FastAPI(
     title="Water Station - Salinity Level Sensor",
     description="API para monitoramento de salinidade em tanques de aquicultura",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 # Instância global do sensor
