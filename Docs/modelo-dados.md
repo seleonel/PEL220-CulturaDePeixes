@@ -8,7 +8,7 @@ Este documento especifica o modelo de entidades gerenciado pelo **Orion Context 
 
 Os relacionamentos seguem a convenção de navegação do **filho para o pai** (`refWaterTank`), permitindo consultas filtradas por tanque (`q=refWaterTank==urn:ngsi-ld:WaterTank:T001`).
 
-![Diagrama de Entidades e Relacionamentos](figuras/EntidadesTanquePiscicultura_v2.svg)
+![Diagrama de Entidades e Relacionamentos](figuras/EntidadesTanquePiscicultura.svg)
 
 
 ## 2. Dicionário de Atributos, Tipos, Unidades e Origem
@@ -22,11 +22,15 @@ Os relacionamentos seguem a convenção de navegação do **filho para o pai** (
 | **WaterStation** | `oxygenLevel` | `Number` | `MGM` (mg/L) | Medida (MQTT) | Concentração de oxigênio dissolvido. |
 | **WaterStation** | `phLevel` | `Number` | `Q30` (pH) | Medida (MQTT) | Acidez/alcalinidade da água. |
 | **WaterStation** | `salinityLevel` | `Number` | `PPT` (ppt) | Medida (MQTT) | Concentração de sais dissolvidos. |
-| **WaterStation** | `waterLevel` | `Number` | `CMT` (cm) | Medida (MQTT) | Altura da coluna d'água. |
+| **WaterStation** | `TimeInstant` | `DateTime` | ISO 8601 | Calculado (IoT Agent) | Carimbo de tempo da última atualização recebida. |
 | **WaterStation** | `refWaterTank` | `Relationship` | — | Estático | Vínculo com a entidade pai `WaterTank`. |
 | **Aerator / WaterPump / Feeder** | `state` | `Text` | — | Medida (MQTT) | Estado operacional atual (`ON`, `OFF`, `IDLE`). |
-| **Aerator / WaterPump / Feeder** | `on` / `off` / `feed` | `command` | — | Comando | Gatilho de atuação enviado via PATCH no Orion. |
+| **Aerator / WaterPump / Feeder** | `on` / `off` (ou `open` / `close`) | `command` | — | Comando | Gatilho de atuação enviado via `PATCH` no Orion. |
 | **Aerator / WaterPump / Feeder** | `*_status` / `*_info` | `commandStatus` / `Text` | — | Retorno (`cmdexe`) | Confirmação de execução vinda do `Motor Commander`. |
+| **Aerator / WaterPump / Feeder** | `refWaterTank` | `Relationship` | — | Estático | Vínculo com a entidade pai `WaterTank`. |
+
+
+<!-- | **WaterStation** | `waterLevel` | `Number` | `CMT` (cm) | Medida (MQTT) | Altura da coluna d'água. | -->
 
 ## 3. Exemplos de Payload JSON (Formato Normalizado NGSI-v2)
 <!--
@@ -55,10 +59,12 @@ Os demais (Aerator, WaterPump e Feeder) foram inferidos
   "oxygenLevel": { "type": "Number", "value": 6.1, "metadata": { "unitCode": { "type": "Text", "value": "MGM" } } },
   "phLevel": { "type": "Number", "value": 7.2, "metadata": { "unitCode": { "type": "Text", "value": "Q30" } } },
   "salinityLevel": { "type": "Number", "value": 1.5, "metadata": { "type": "Text", "value": "PPT" } } },
-  "waterLevel": { "type": "Number", "value": 100.0, "metadata": { "unitCode": { "type": "Text", "value": "CMT" } } },
   "refWaterTank": { "type": "Relationship", "value": "urn:ngsi-ld:WaterTank:T001" }
 }
 ```
+<!--
+  "waterLevel": { "type": "Number", "value": 100.0, "metadata": { "unitCode": { "type": "Text", "value": "CMT" } } },
+-->
 
 ### Entidade `Aerator` (mesma estrutura para `WaterPump` e `Feeder`)
 ```json
@@ -78,6 +84,6 @@ Os demais (Aerator, WaterPump e Feeder) foram inferidos
 Lógica disponível no fiware/provision_history.py
 -->
 * **Quem cria:** Script de inicialização (`fiware/provision.py`) via API REST do Orion (`POST /v2/entities`) e do IoT Agent (`POST /iot/devices`).
-* **Quem atualiza:** O `IoT Agent JSON` atualiza continuamente os atributos medidos (`waterTemperature`, `oxygenLevel`, `phLevel`, `salinityLevel`, `waterLevel` e `state`); o `Controlador` dispara comandos via `PATCH /v2/entities/{id}/attrs`.
+* **Quem atualiza:** O `IoT Agent JSON` atualiza continuamente os atributos medidos (`waterTemperature`, `oxygenLevel`, `phLevel`, `salinityLevel`, `state`) e o carimbo `TimeInstant`; o `Controlador` dispara comandos via `PATCH /v2/entities/{id}/attrs`.
 * **Quem apaga:** Administrador do sistema ou script de limpeza (`DELETE /v2/entities/{id}`) durante manutenção ou desativação de um tanque.
-* **Subscrição Histórica (`fiware/provision_history.py`):** Assina alterações em `waterTemperature`, `oxygenLevel`, `phLevel`, `salinityLevel` e `waterLevel` da entidade `WaterStation` e notifica o **FIWARE Cygnus** (`http://cygnus:5055/notify`) para persistência em série temporal no **MySQL**.
+* **Subscrição Histórica (`fiware/provision_history.py`):** Assina alterações em `waterTemperature`, `oxygenLevel`, `phLevel` e `salinityLevel` da entidade `WaterStation` e notifica o **FIWARE Cygnus** (`http://cygnus:5055/notify`) para persistência em série temporal no **MySQL** (retenção mínima de 30 dias).

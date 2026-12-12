@@ -6,7 +6,7 @@
 O sistema de monitoramento, automação e observabilidade de um tanque de piscicultura destinado ao cultivo de Tilápia-do-Nilo.
 
 O sistema compreende:
-* Sensores de temperatura, pH, salinidade, oxigênio dissolvido e nível da água;
+* Sensores de temperatura, pH, salinidade e oxigênio dissolvido;
 * Atuadores de alimentação, aeração e renovação da água;
 * Comunicação MQTT;
 * Plataforma FIWARE;
@@ -78,53 +78,58 @@ o que o sistema faz em termos de capacidades lógicas, independentemente da tecn
 
 flowchart BT
     subgraph PED["Entidade Física (PED)"]
-        tanque["Tanque de piscicultura (WaterTank):<br/>água e Tilápias-do-Nilo"]
+        tanque["Tanque de piscicultura:<br/>água e Tilápias-do-Nilo"]
     end
 
     subgraph SCD["Sensoriamento e Controle (SCD)"]
-        ws["Leitura de parâmetros da água (WaterStation):<br/>temperatura, pH, salinidade e oxigênio"]
-        mc["Atuação e contingência local (Motor Commander):<br/>bomba de água, aerador e alimentador"]
-        agente["Conversão MQTT ↔ NGSI (IoT Agent JSON)"]
+        sensor["Leitura de parâmetros da água:<br/>temperatura, pH, salinidade e oxigênio"]
+        atuador["Atuação e contingência local:<br/>bomba de água, aerador e alimentador"]
+        mediador["Mediação de protocolos e<br/>padronização de mensagens"]
     end
 
     subgraph OMD["Operação e Gestão (OMD)"]
-        prov["Provisionamento de entidades"]
+        prov["Provisionamento e registro<br/>de dispositivos e entidades"]
     end
 
     subgraph ASD["Aplicação e Serviço (ASD)"]
-        orion["Gerenciamento de contexto atual<br/>(Orion Context Broker e MongoDB)"]
-        historico["Persistência histórica<br/>(Cygnus e MySQL)"]
-        controlador["Automação e regras de adaptação<br/>(Controlador)"]
-        painel["Observabilidade e painéis<br/>(Grafana)"]
+        contexto["Gerenciamento de contexto<br/>e estado atual"]
+        historico["Persistência de séries temporais<br/>e histórico"]
+        regras["Regras de automação,<br/>adaptação e alertas"]
+        painel["Visualização operacional<br/>e análise de tendências"]
     end
 
     subgraph RAID["Acesso e Intercâmbio de Recursos (RAID)"]
-        api["API NGSI-v2 para escalabilidade<br/>e sistemas externos"]
+        api["Interface de interoperabilidade<br/>para sistemas externos"]
     end
 
     subgraph UD["Usuário (UD)"]
-        piscicultor["Piscicultor / Pesquisador"]
+        piscicultor["Piscicultor / Técnico em aquicultura"]
     end
 
     %% Interação física com o tanque (PED <-> SCD)
-    tanque <-->|coleta físico-química| ws
-    tanque <-->|renovação, aeração e arraçoamento| mc
-    ws <-->|contingência local| mc
+    tanque <-->|coleta físico-química| sensor
+    tanque <-->|renovação, aeração e arraçoamento| atuador
+    sensor <-->|contingência local de emergência| atuador
 
     %% Comunicação na borda e ingestão (SCD <-> ASD)
-    ws -->|MQTT| agente
-    agente -->|comando e resultado| mc
-    agente <-->|NGSI-v2| orion
+    sensor -->|telemetria| mediador
+    mediador -->|comando e confirmação| atuador
+    mediador <-->|atualização e despacho| contexto
 
     %% Processamento, histórico e visualização (ASD)
-    orion -->|subscrição| historico
-    orion <-->|subscrição e comando| controlador
-    historico -->|consulta SQL| painel
+    contexto -->|notificação de estado| historico
+    contexto <-->|subscrição e comando| regras
+    historico -->|consulta histórica| painel
+    contexto -->|estado atual| painel
 
     %% Gestão, acesso e usuário
-    prov -.-> agente
-    orion --- api
-    painel -->|monitoramento| piscicultor
+    prov -.-> mediador
+    prov -.-> contexto
+    contexto --- api
+    historico --- api
+    painel -->|monitoramento e alertas| piscicultor
+    piscicultor -.->|comando remoto manual| regras
+
 ```
 
 ## 6. Vista de implantação
@@ -135,11 +140,10 @@ Descreve onde e como os componentes de software são instalados e distribuídos 
 
 ## 7. Vista de confiança
 
-* **Segurança física (*safety*):** A regra local de contingência entre os nós ESP32 (`WaterStation` e `Motor Commander`) não depende da rede Docker para atuar em emergências de oxigênio dissolvido ou temperatura; valores ou comandos fora dos limites seguros são recusados na borda e no controlador; caso o `Controlador` pare ou perca comunicação, os atuadores (`Aerator`, `WaterPump` e `Feeder`) retornam ao modo automático local para evitar estresse ou mortalidade das tilápias.
+* **Segurança física (*safety*):** A regra local de contingência entre os nós ESP32 (`WaterStation` e `Motor Commander`) não depende da rede Docker para atuar em emergências de oxigênio dissolvido ou temperatura (garantindo operação offline por no mínimo 30 minutos); valores ou comandos fora dos limites seguros são recusados na borda e no controlador; caso o `Controlador` pare ou perca comunicação, os atuadores (`Aerator`, `WaterPump` e `Feeder`) retornam ao modo automático local para evitar estresse ou mortalidade das tilápias.
 * **Segurança da informação:** Na etapa atual de simulação acadêmica, o broker MQTT e a API do `Orion` operam em rede Docker isolada para facilitar os testes e a integração; em ambiente de produção, o sistema adota autenticação por dispositivo no `Mosquitto`, listas de controle de acesso (ACL) para tópicos de comando, restrição de acesso ao `Orion Context Broker` e criptografia TLS.
-* **Confiabilidade:** A disponibilidade da cadeia ponta a ponta (`WaterStation` -> `MQTT/IoT Agent` -> `Orion/MongoDB` -> `Cygnus/MySQL` -> `Grafana`) é menor que a de cada componente isolado, sendo os nós de borda no tanque (sensores e ESP32) os elos mais críticos; o desacoplamento via MQTT e a persistência dupla garantem que falhas no painel ou no histórico não interrompam a malha de controle.
+* **Confiabilidade:** A disponibilidade da cadeia ponta a ponta (`WaterStation` $\rightarrow$ `MQTT/IoT Agent` $\rightarrow$ `Orion/MongoDB` $\rightarrow$ `Cygnus/MySQL` $\rightarrow$ `Grafana`) é menor que a de cada componente isolado, sendo os nós de borda no tanque (sensores e ESP32) os elos mais críticos; o desacoplamento via MQTT e a persistência dupla garantem que falhas no painel ou no histórico não interrompam a malha de controle.
 * **Privacidade:** Sem coleta de dados pessoais nesta versão, pois o monitoramento se restringe a variáveis físico-químicas da água e ao estado dos atuadores; a inclusão futura de câmeras para monitoramento visual do cardume ou rastreamento de operadores alteraria esse escopo e exigiria controles de anonimização e acesso.
-
 
 ## 8. Correspondências entre as vistas
 
@@ -147,26 +151,27 @@ Regra: cada componente funcional roda em exatamente um nó de implantação, e c
 
 | Componente (vista funcional) | Domínio | Onde roda (vista de implantação) |
 | :--- | :--- | :--- |
-| Leitura de parâmetros da água (`WaterStation`): temperatura, pH, salinidade, oxigênio e nível | SCD | ESP32 (`C:WaterStation WS001` no Tanque T001) |
-| Atuação e contingência local (`Motor Commander`): bomba de água, aerador e alimentador | SCD | ESP32 (`C:Motor Commander` no Tanque T001) |
-| Conversão MQTT ↔ NGSI (`IoT Agent JSON`) | SCD | Rede Docker, contêiner `C:MQTT+iot_agent` |
-| Gerenciamento de contexto atual (`Orion Context Broker` e `MongoDB`) e API NGSI-v2 | ASD, RAID | Rede Docker, contêineres `C:Orion Context Broker` e `C:MongoDB` |
-| Persistência histórica (`Cygnus` e `MySQL`) | ASD | Rede Docker, contêineres `C:Fiware Cygnus` e `C:MySQL` |
-| Automação e regras de adaptação (`Controlador`) | ASD | Rede Docker, contêiner `C:Controlador` |
-| Observabilidade e painéis (`Grafana`) | ASD | Rede Docker, contêiner `C:Grafana` |
-| Provisionamento de entidades | OMD | Rede Docker, execução única na inicialização do ambiente |
+| Leitura de parâmetros da água: temperatura, pH, salinidade e oxigênio | SCD | ESP32 (`C:WaterStation WS001` no Tanque T001) |
+| Atuação e contingência local: bomba de água, aerador e alimentador | SCD | ESP32 (`C:Motor Commander` no Tanque T001) |
+| Mediação de protocolos e padronização de mensagens | SCD | Rede Docker, contêiner `C:MQTT+iot_agent` (`Mosquitto` + `IoT Agent JSON`) |
+| Gerenciamento de contexto e estado atual | ASD | Rede Docker, contêineres `C:Orion Context Broker` e `C:MongoDB` |
+| Persistência de séries temporais e histórico | ASD | Rede Docker, contêineres `C:Fiware Cygnus` e `C:MySQL` |
+| Regras de automação, adaptação e alertas | ASD | Rede Docker, contêiner `C:Controlador` |
+| Visualização operacional e análise de tendências | ASD | Rede Docker, contêiner `C:Grafana` |
+| Provisionamento e registro de dispositivos e entidades | OMD | Rede Docker, script de inicialização (execução única no `Orion` e `IoT Agent`) |
+| Interface de interoperabilidade para sistemas externos | RAID | Rede Docker, endpoint HTTP/REST exposto pelo `C:Orion Context Broker` (API NGSI-v2) |
 
 ## 9. Decisões e justificativas
 
-| Decisão | Alternativas descartadas | Porquê | Preocupações |
+| Decisão | Alternativas descartadas | Porquê (benefício e compromisso assumido) | Preocupações |
 | :--- | :--- | :--- | :--- |
-| **Separação na borda em dois nós ESP32 (`WaterStation` e `Motor Commander`) com comunicação direta de contingência** | Nó único concentrando sensores e atuadores; ou atuação exclusivamente dependente da nuvem/servidor | Isola a coleta físico-química do acionamento de potência dos motores e garante que, se a rede local ou o servidor cair, a regra local de emergência acione o aerador ou a bomba de água sem perda do lote de tilápias. | P4, P6, P8 |
-| **Uso de MQTT (Mosquitto) + IoT Agent JSON para ingestão e comandos** | Requisições HTTP diretas dos ESP32 para o Orion; ou protocolos proprietários fechados | O MQTT é leve, consome pouca energia e banda nos microcontroladores ESP32, desacopla a frequência de leitura dos sensores do processamento central e permite substituir dispositivos sem parar a plataforma. | P4, P5, P6, P8 |
-| **Orion Context Broker + MongoDB para gerenciamento do estado atual** | Banco relacional único para estado atual e histórico; ou polling direto entre controlador e sensores | Centraliza o estado em tempo real de todas as entidades (`WaterTank`, `WaterStation`, `Aerator`, `WaterPump`, `Feeder`) com suporte nativo a subscrições e notificações instantâneas quando um parâmetro sai da faixa ideal da Tilápia-do-Nilo. | P1, P2, P3, P5 |
-| **Persistência histórica assíncrona com FIWARE Cygnus + MySQL** | Manter apenas o último valor no MongoDB; ou gravação síncrona bloqueante na malha de controle | Permite armazenar séries temporais completas de temperatura, pH, salinidade, oxigênio e nível para auditoria técnica e análise da curva de cultivo sem atrasar o tempo de resposta dos atuadores. | P1, P3 |
-| **Controlador dedicado para regras de adaptação automática** | Regras fixas apenas no firmware do ESP32; ou intervenção 100% manual do piscicultor | Permite ajustar centralizadamente os limiares da espécie e coordenar ações compostas (ex.: renovar água com `WaterPump`, oxigenar com `Aerator` e acionar `Feeder`) com retorno de execução (`Command result`). | P1, P2, P3 |
-| **Observabilidade via painéis e alertas no Grafana** | Consulta direta via linha de comando/SQL ao banco; ou interface web customizada desenvolvida do zero | Reduz o custo e o tempo de desenvolvimento, entrega visualização intuitiva em tempo real e histórica para o piscicultor e oferece controle nativo de autenticação e perfis de visualização. | P1, P2, P7, P8 |
-| **Implantação em contêineres Docker/Podman em rede local isolada** | Instalação nativa diretamente no sistema operacional; ou hospedagem 100% dependente de nuvem paga | Garante portabilidade, isolamento de rede para segurança dos serviços internos (Orion, MongoDB, MySQL), reinicialização independente de falhas e eliminação de custos recorrentes de nuvem e tráfego externo. | P4, P6, P7, P8 |
+| **Separação na borda em dois nós ESP32 (`WaterStation` e `Motor Commander`) com enlace direto de contingência** | Nó único concentrando sensores e atuadores; ou atuação dependente exclusivamente do servidor central | Isola a leitura físico-química do acionamento de potência e mantém o aerador/bomba operando em emergência se a rede cair. *Compromisso:* exige sincronização direta entre os dois nós e maior custo inicial de hardware. | P4, P6, P8 |
+| **Uso de MQTT (`Mosquitto`) + `IoT Agent JSON` para ingestão e comandos** | Requisições HTTP diretas dos ESP32 para o Orion; ou protocolos proprietários fechados | Reduz consumo de energia e banda nos ESP32 e desacopla os dispositivos físicos da plataforma, permitindo trocar sensores sem parar o sistema. *Compromisso:* adiciona um componente intermediário de tradução na pilha Docker. | P4, P5, P6, P8 |
+| **`Orion Context Broker` + `MongoDB` para gerenciamento do estado atual** | Banco relacional único para estado atual e histórico; ou *polling* direto entre controlador e sensores | Centraliza o estado em tempo real das entidades e dispara notificações imediatas via subscrição quando um parâmetro sai da faixa da Tilápia-do-Nilo. *Compromisso:* requer maior memória RAM no servidor para manter o broker e o banco NoSQL. | P1, P2, P3, P4, P5 |
+| **Persistência histórica assíncrona com `FIWARE Cygnus` + `MySQL`** | Manter apenas o último valor no MongoDB; ou gravação síncrona bloqueante na malha de controle | Armazena séries temporais completas para auditoria técnica e análise de tendências sem adicionar latência à malha de atuação. *Compromisso:* exige política futura de expurgo/retenção de dados em disco. | P1, P3, P5, P8 |
+| **`Controlador` dedicado para regras de adaptação automática** | Regras fixas apenas no firmware do ESP32; ou intervenção 100% manual do piscicultor | Centraliza os limiares biológicos da espécie e coordena ações compostas (`WaterPump`, `Aerator`, `Feeder`) com retorno de execução. *Compromisso:* cria dependência da rede local para regras complexas, mitigada pela contingência na borda. | P1, P2, P3 |
+| **Observabilidade via painéis e alertas no `Grafana`** | Consulta direta via SQL ao banco; ou interface web customizada desenvolvida do zero | Elimina custo de desenvolvimento de *front-end*, entrega visualização em tempo real/histórica e oferece controle nativo de usuários e permissões. *Compromisso:* limita a customização de comandos manuais diretamente na tela sem plugins adicionais. | P1, P2, P7, P8 |
+| **Implantação em contêineres Docker em rede local isolada** | Instalação nativa no sistema operacional; ou hospedagem 100% dependente de nuvem pública paga | Garante reprodutibilidade, isolamento de rede para segurança interna e custo zero de tráfego em nuvem. *Compromisso:* exige manutenção local do servidor e dificulta alertas externos sem um gateway dedicado. | P4, P6, P7, P8 |
 
 ## 10. Questões em aberto
 
