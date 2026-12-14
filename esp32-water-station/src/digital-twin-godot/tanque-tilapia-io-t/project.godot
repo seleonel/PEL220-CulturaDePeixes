@@ -1,0 +1,36 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[animation]
+
+compatibility/default_parent_skeleton_in_mesh_instance_3d=true
+
+[application]
+
+config/name="Gêmeo Digital – Tilápias"
+run/main_scene="res://principal.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[autoload]
+
+Config="*res://scripts/config.gd"
+Orion="*res://scripts/orion.gd"
+Gemeo="*res://scripts/gemeo.gd"
+Regras="*res://scripts/regras.gd"
+Modelo="*res://scripts/modelo.gd"
+
+[dotnet]
+
+project/assembly_name="Gêmeo Digital – Tilápias"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
