@@ -1,0 +1,1301 @@
+{
+  "info": {
+    "name": "Piscicultura IoT - Testes Integrados",
+    "description": "Testes locais: sensores -> ESP32 -> MQTT -> IoT Agent -> Orion -> Digital Twin -> atuadores. Valores de teste nao sao dados fisicos. Atenção: sensores podem sobrescrever injecoes; regras com duracao exigem condicao persistente. Nunca envie comandos diretamente ao Orion a partir do Postman.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 - Diagnostico e estado",
+      "description": "Verifique se as quatro grandezas estao chegando antes de testar atuadores.",
+      "item": [
+        {
+          "name": "Digital Twin - Contexto",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/context",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));",
+                  "const data=pm.response.json(); pm.test(\"Contexto JSON\",()=>pm.expect(data).to.be.an(\"object\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Digital Twin - Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/status",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Digital Twin - Eventos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/events",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ESP32 - Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{esp32Url}}/health",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ESP32 - Ultimas medicoes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{esp32Url}}/telemetry",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Orion - WaterStation (somente leitura)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "fiware-service",
+                "value": "{{fiwareService}}"
+              },
+              {
+                "key": "fiware-servicepath",
+                "value": "{{servicePath}}"
+              }
+            ],
+            "url": "{{orionUrl}}/v2/entities/{{waterStationId}}?options=keyValues",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "IoT Agent - Dispositivos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "fiware-service",
+                "value": "{{fiwareService}}"
+              },
+              {
+                "key": "fiware-servicepath",
+                "value": "{{servicePath}}"
+              }
+            ],
+            "url": "{{iotUrl}}/iot/devices",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - Sensores: leitura HTTP",
+      "description": "Endpoints de leitura existentes; podem avancar o tempo fisico simulado dependendo do codigo.",
+      "item": [
+        {
+          "name": "Temperatura - GET /tanque",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{temperatureUrl}}/tanque",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Oxigenio - GET /oxygen-level",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{oxygenUrl}}/oxygen-level",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "pH - GET /ph-level",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{phUrl}}/ph-level",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Salinidade - GET /salinity-level",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{salinityUrl}}/salinity-level",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 - Injetar telemetria na ESP32 (teste de comunicacao)",
+      "description": "A ESP32 consolida leituras recentes e publica a cada 5 s. Regras de 5 minutos NAO disparam com um unico POST. Para teste de duracao, pause o sensor de origem ou use uma regra temporaria com duration_seconds menor.",
+      "item": [
+        {
+          "name": "Oxigenio critico 3.8 mg/L",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{esp32Url}}/telemetry",
+            "description": "Injeta leitura na ESP32. Nao altera o sensor fisico nem garante persistencia: o sensor real pode sobrescrever em 5 s.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sensor\": \"oxygen\",\n  \"sensorId\": \"postman-oxygen\",\n  \"tankId\": \"T001\",\n  \"value\": 3.8\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Oxigenio recuperado 6.8 mg/L",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{esp32Url}}/telemetry",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sensor\": \"oxygen\",\n  \"sensorId\": \"postman-oxygen\",\n  \"tankId\": \"T001\",\n  \"value\": 6.8\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Temperatura baixa 24 C",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{esp32Url}}/telemetry",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sensor\": \"temperature\",\n  \"sensorId\": \"postman-temperature\",\n  \"tankId\": \"T001\",\n  \"value\": 24.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Temperatura alta 32 C",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{esp32Url}}/telemetry",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sensor\": \"temperature\",\n  \"sensorId\": \"postman-temperature\",\n  \"tankId\": \"T001\",\n  \"value\": 32.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "pH baixo 6.0",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{esp32Url}}/telemetry",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sensor\": \"ph\",\n  \"sensorId\": \"postman-ph\",\n  \"tankId\": \"T001\",\n  \"value\": 6.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "pH alto 9.0",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{esp32Url}}/telemetry",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sensor\": \"ph\",\n  \"sensorId\": \"postman-ph\",\n  \"tankId\": \"T001\",\n  \"value\": 9.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Salinidade alta 8 ppt",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{esp32Url}}/telemetry",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sensor\": \"salinity\",\n  \"sensorId\": \"postman-salinity\",\n  \"tankId\": \"T001\",\n  \"value\": 8.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Salinidade normal 2 ppt",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{esp32Url}}/telemetry",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sensor\": \"salinity\",\n  \"sensorId\": \"postman-salinity\",\n  \"tankId\": \"T001\",\n  \"value\": 2.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 - Digital Twin: regras",
+      "description": "Use /docs para conferir o modelo exato de regras da versao implantada. Requests de escrita podem retornar 422 se o contrato for diferente.",
+      "item": [
+        {
+          "name": "Listar regras",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/rules",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Status das regras",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/rules/status",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Consultar regra",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/rules/{{ruleId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Criar regra de teste: OD baixo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/rules",
+            "description": "Formato de regra deve corresponder ao schema atual do Digital Twin; verifique /docs. Evite criar duplicata.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"postman_oxygen_low\",\n  \"name\": \"Postman - OD abaixo de 4.5\",\n  \"enabled\": true,\n  \"priority\": 9,\n  \"kind\": \"threshold\",\n  \"metric\": \"oxygenLevel\",\n  \"operator\": \"lt\",\n  \"value\": 4.5,\n  \"duration_seconds\": 300,\n  \"actuator\": \"aerator\",\n  \"command\": \"on\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Atualizar regra de teste",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/rules/{{ruleId}}",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"postman_oxygen_low\",\n  \"name\": \"Postman - OD abaixo de 4.5\",\n  \"enabled\": true,\n  \"priority\": 10,\n  \"kind\": \"threshold\",\n  \"metric\": \"oxygenLevel\",\n  \"operator\": \"lt\",\n  \"value\": 4.5,\n  \"duration_seconds\": 300,\n  \"actuator\": \"aerator\",\n  \"command\": \"on\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Excluir regra de teste",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/rules/{{ruleId}}",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 - Digital Twin: manual e automatico",
+      "description": "Todos os comandos passam pelo Digital Twin. Nao envie PATCH direto ao Orion para comandar atuadores.",
+      "item": [
+        {
+          "name": "Aerador ON manual 2 min",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/manual",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actuator\": \"aerator\",\n  \"command\": \"on\",\n  \"durationSeconds\": 120\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aerador OFF manual 2 min",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/manual",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actuator\": \"aerator\",\n  \"command\": \"off\",\n  \"durationSeconds\": 120\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bomba ON manual 2 min",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/manual",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actuator\": \"waterPump\",\n  \"command\": \"on\",\n  \"durationSeconds\": 120\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bomba OFF manual 2 min",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/manual",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actuator\": \"waterPump\",\n  \"command\": \"off\",\n  \"durationSeconds\": 120\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Feeder manual (verificar contrato)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/manual",
+            "description": "O comando e o payload do Feeder podem variar; confira /docs.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actuator\": \"feeder\",\n  \"command\": \"open\",\n  \"durationSeconds\": 120\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aerador volta ao automatico",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/auto",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actuator\": \"aerator\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bomba volta ao automatico",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/auto",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actuator\": \"waterPump\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Feeder volta ao automatico",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/auto",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actuator\": \"feeder\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 - Atuadores: verificar estado",
+      "description": "Comando solicitado e estado executado nao sao equivalentes. Confira cmdexe no MQTT e atributos de estado no Orion.",
+      "item": [
+        {
+          "name": "Aerador - Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{aeratorUrl}}/status",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bomba - Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{pumpUrl}}/status",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Feeder - Status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{feederUrl}}/status",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Digital Twin - Eventos apos comando",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}"
+              }
+            ],
+            "url": "{{twinUrl}}/events",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Orion - Aerador",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "fiware-service",
+                "value": "{{fiwareService}}"
+              },
+              {
+                "key": "fiware-servicepath",
+                "value": "{{servicePath}}"
+              }
+            ],
+            "url": "{{orionUrl}}/v2/entities/{{aeratorEntityId}}?options=keyValues",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Orion - Bomba",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "fiware-service",
+                "value": "{{fiwareService}}"
+              },
+              {
+                "key": "fiware-servicepath",
+                "value": "{{servicePath}}"
+              }
+            ],
+            "url": "{{orionUrl}}/v2/entities/{{pumpEntityId}}?options=keyValues",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Orion - Feeder",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "fiware-service",
+                "value": "{{fiwareService}}"
+              },
+              {
+                "key": "fiware-servicepath",
+                "value": "{{servicePath}}"
+              }
+            ],
+            "url": "{{orionUrl}}/v2/entities/{{feederEntityId}}?options=keyValues",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP success\", () => pm.expect(pm.response.code).to.be.within(200,299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "twinUrl",
+      "value": "http://localhost:8010"
+    },
+    {
+      "key": "controlToken",
+      "value": "COLOQUE_SEU_TOKEN"
+    },
+    {
+      "key": "esp32Url",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "orionUrl",
+      "value": "http://localhost:1026"
+    },
+    {
+      "key": "iotUrl",
+      "value": "http://localhost:4041"
+    },
+    {
+      "key": "temperatureUrl",
+      "value": "http://localhost:3010"
+    },
+    {
+      "key": "oxygenUrl",
+      "value": "http://localhost:8001"
+    },
+    {
+      "key": "phUrl",
+      "value": "http://localhost:8003"
+    },
+    {
+      "key": "salinityUrl",
+      "value": "http://localhost:8004"
+    },
+    {
+      "key": "aeratorUrl",
+      "value": "http://localhost:5001"
+    },
+    {
+      "key": "pumpUrl",
+      "value": "http://localhost:5002"
+    },
+    {
+      "key": "feederUrl",
+      "value": "http://localhost:5003"
+    },
+    {
+      "key": "fiwareService",
+      "value": "piscicultura"
+    },
+    {
+      "key": "servicePath",
+      "value": "/tanque01"
+    },
+    {
+      "key": "waterStationId",
+      "value": "urn:ngsi-ld:WaterStation:WS001"
+    },
+    {
+      "key": "aeratorEntityId",
+      "value": "urn:ngsi-ld:Aerator:A001"
+    },
+    {
+      "key": "pumpEntityId",
+      "value": "urn:ngsi-ld:WaterPump:P001"
+    },
+    {
+      "key": "feederEntityId",
+      "value": "urn:ngsi-ld:Feeder:F001"
+    },
+    {
+      "key": "ruleId",
+      "value": "postman_oxygen_low"
+    }
+  ]
+}

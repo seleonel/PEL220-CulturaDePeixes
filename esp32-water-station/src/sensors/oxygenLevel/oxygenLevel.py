@@ -1,8 +1,11 @@
 import json
 import os
 import math
+import threading
 import random
 import sys
+import urllib.request
+import urllib.error
 from dataclasses import dataclass
 from typing import Optional
 from datetime import datetime
@@ -10,6 +13,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+from contextlib import asynccontextmanager
 
 # Support both relative imports (uvicorn) and direct script execution
 try:
