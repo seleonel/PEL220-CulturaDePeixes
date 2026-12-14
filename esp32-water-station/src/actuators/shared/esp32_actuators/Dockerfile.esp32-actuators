@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-COPY requirements-esp32-actuators.txt requirements.txt
+COPY requirements-esp32act.txt requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY esp32_actuators.py .
 CMD ["python", "-u", "esp32_actuators.py"]

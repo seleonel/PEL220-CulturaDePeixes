@@ -4,7 +4,7 @@ services:
   digital-twin:
     build:
       context: ./digital-twin
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.digital-twin
     environment:
       ORION_URL: http://orion:1026
       MONGO_URL: mongodb://mongo-db:27017

@@ -1,7 +1,7 @@
 extends Node
 ## URL e credencial para a API Python, nunca para Orion/IoT Agent/ESP32.
 var digital_twin_url := "http://127.0.0.1:8010"
-var control_token := ""
+var control_token := "cefdbb4feb0a3d003089298d75a0cae99704c5306afa8e1a149e64cd27fd26f325e81884d5906f3eacf646ed62352577bd7dc9ddbc053c2ae20c0634c62e077b"
 var intervalo_contexto := 3.0
 var janela_minutos := 30.0
 var idade_maxima := 90.0

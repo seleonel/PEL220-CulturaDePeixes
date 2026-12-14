@@ -183,7 +183,7 @@ services:
   water-pump-controller:
     build:
       context: ./actuators/waterPump
-      dockerfile: Dockerfile.waterPump
+      dockerfile: Dockerfile.wp
     environment:
       ORION: http://orion:1026
       SERVICE: piscicultura
@@ -330,7 +330,7 @@ services:
     restart: 'no'
   digital-twin:
     build:
-      context: .
+      context: ./digital-twin
       dockerfile: Dockerfile.digital-twin
     ports:
     - "8010:8010"
