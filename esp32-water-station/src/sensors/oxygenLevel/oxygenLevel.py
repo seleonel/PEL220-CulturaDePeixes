@@ -1,11 +1,12 @@
 import json
 import os
-import math
 import threading
-import random
-import sys
 import urllib.request
 import urllib.error
+from contextlib import asynccontextmanager
+import math
+import random
+import sys
 from dataclasses import dataclass
 from typing import Optional
 from datetime import datetime
@@ -13,7 +14,6 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-from contextlib import asynccontextmanager
 
 # Support both relative imports (uvicorn) and direct script execution
 try:
@@ -231,7 +231,7 @@ def enviar_medicoes():
     while not _stop_sender.is_set():
         try:
             # Reutiliza o endpoint original e sua logica de calculo.
-            # Nota: cada leitura avanca 3600 s de tempo SIMULADO.
+            # Cada leitura normal avança 5 s de tempo simulado.
             leitura = get_oxygen_level()
             payload = {
                 "sensor": "oxygen",
@@ -375,7 +375,7 @@ def get_oxygen_level(
         
         sensor = get_sensor()
         resultado = sensor.step(
-            dt_segundos=3600,  # 1 hora por requisição
+            dt_segundos=5,  # 5 segundos por requisição
             hora_dia=hora_dia,
             temp_c=temp_c,
             biomassa_kg=biomassa_kg,
@@ -413,7 +413,7 @@ def calculate_oxygen_level_post(request: TanqueSensorRequest):
     try:
         sensor = get_sensor()
         resultado = sensor.step(
-            dt_segundos=3600,
+            dt_segundos=5,
             hora_dia=request.hora_dia,
             temp_c=request.temp_c,
             biomassa_kg=request.biomassa_kg,

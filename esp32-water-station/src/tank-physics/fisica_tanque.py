@@ -28,7 +28,7 @@ STATION_ID = os.getenv("STATION_ID", "urn:ngsi-ld:WaterStation:WS001")
 STATION_TYPE = os.getenv("STATION_TYPE", "WaterStation")
 POLL_SECONDS = float(os.getenv("POLL_SECONDS", "5"))
 MAX_AGE_SECONDS = float(os.getenv("MAX_AGE_SECONDS", "30"))
-PORT = int(os.getenv("PORT", "8080"))
+PORT = int(os.getenv("PORT", "8081"))
 SEED = os.getenv("PHYSICS_SEED", "tanque-T001")
 # Sinal positivo = referência física ligeiramente superior à leitura.
 # Salinidade é proporcional: sua unidade não é assumida pelo módulo.
