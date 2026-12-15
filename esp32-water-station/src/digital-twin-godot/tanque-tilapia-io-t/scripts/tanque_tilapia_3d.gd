@@ -43,17 +43,17 @@ func _ready() -> void:
 	_ao_contexto_python()
 
 func _ao_contexto_python() -> void:
- var temp = Gemeo.valor_fresco("urn:ngsi-ld:WaterTempSensor:001", "waterTemperature")
- var o2 = Gemeo.valor_fresco("urn:ngsi-ld:DissolvedOxygenSensor:001", "oxygenLevel")
- var sal = Gemeo.valor_fresco("urn:ngsi-ld:SalinitySensor:001", "salinityLevel")
- var ph = Gemeo.valor_fresco("urn:ngsi-ld:PhSensor:001", "phLevel")
- if temp != null: temperatura_c = temp
- if o2 != null: oxigenio_mg_l = o2
- if sal != null: salinidade_ppt = sal
- if ph != null: ph_agua = ph
- alimentador_ativo = Gemeo.estado_conhecido("urn:ngsi-ld:Feeder:F001") == "ON"
- bomba_agua_ativa = Gemeo.estado_conhecido("urn:ngsi-ld:WaterPump:P001") == "ON"
- aerador_ativo = Gemeo.estado_conhecido("urn:ngsi-ld:Aerator:A001") == "ON"
+	var temp = Gemeo.valor_fresco("urn:ngsi-ld:WaterTempSensor:001", "waterTemperature")
+	var o2 = Gemeo.valor_fresco("urn:ngsi-ld:DissolvedOxygenSensor:001", "oxygenLevel")
+	var sal = Gemeo.valor_fresco("urn:ngsi-ld:SalinitySensor:001", "salinityLevel")
+	var ph = Gemeo.valor_fresco("urn:ngsi-ld:PhSensor:001", "phLevel")
+	if temp != null: temperatura_c = temp
+	if o2 != null: oxigenio_mg_l = o2
+	if sal != null: salinidade_ppt = sal
+	if ph != null: ph_agua = ph
+	alimentador_ativo = Gemeo.estado_conhecido("urn:ngsi-ld:Feeder:F001") == "ON"
+	bomba_agua_ativa = Gemeo.estado_conhecido("urn:ngsi-ld:WaterPump:P001") == "ON"
+	aerador_ativo = Gemeo.estado_conhecido("urn:ngsi-ld:Aerator:A001") == "ON"
 
 func _configurar_camera_e_luz() -> void:
 	var cam := get_node_or_null("Camera3D") as Camera3D
@@ -298,4 +298,3 @@ func _atualizar_bolhas_e_racao(delta: float) -> void:
 		if r["node"].position.y < 0.25:
 			r["node"].queue_free()
 			_racoes.remove_at(i)
-

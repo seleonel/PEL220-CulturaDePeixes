@@ -40,6 +40,12 @@ POLL_SECONDS = float(os.getenv("POLL_SECONDS", "10"))
 MAX_GAP_SECONDS = float(os.getenv("MAX_GAP_SECONDS", "60"))
 RETRY_SECONDS = float(os.getenv("RETRY_SECONDS", "60"))
 SENSOR_MAX_AGE_SECONDS = float(os.getenv("SENSOR_MAX_AGE_SECONDS", "90"))
+ACTUATOR_MAX_AGE_SECONDS = float(os.getenv("ACTUATOR_MAX_AGE_SECONDS", "90"))
+FEED_OPEN_SECONDS = float(os.getenv("FEED_OPEN_SECONDS", "5"))
+FEED_CLOSE_RETRY_SECONDS = float(os.getenv("FEED_CLOSE_RETRY_SECONDS", "5"))
+# Segurança: não acionar automaticamente com medidas sem horário de origem.
+# Só desative depois de validar por outro meio a atualização da WaterStation.
+REQUIRE_SENSOR_TIMESTAMP = os.getenv("REQUIRE_SENSOR_TIMESTAMP", "true").lower() in ("1", "true", "yes")
 # Obrigatório para alterar atuadores remotamente; nunca exponha esta porta sem autenticação.
 CONTROL_TOKEN = os.getenv("CONTROL_TOKEN", "")
 MAX_MANUAL_SECONDS = int(os.getenv("MAX_MANUAL_SECONDS", "86400"))
@@ -65,7 +71,7 @@ ACTUATORS = {
 MANUAL_COMMANDS = {
     "water_pump": {"on", "off"},
     "aerator": {"on", "off"},
-    "feeder": {"open", "close"},
+    "feeder": {"open", "close", "closed"},
 }
 ACTUATOR_ALIASES = {"waterPump": "water_pump", "water-pump": "water_pump", "pump": "water_pump"}
 ATTRIBUTES = ["waterTemperature", "oxygenLevel", "salinityLevel", "phLevel"]
@@ -155,6 +161,8 @@ def validate_rule(payload, rule_id=None):
     action = payload.get("command", payload.get("action", ACTUATORS[actuator]["command"]))
     if actuator == "feeder" and action in ("on", "off"):
         action = "open" if action == "on" else "close"
+    if actuator == "feeder" and action == "closed":
+        action = "close"
     if action not in MANUAL_COMMANDS[actuator]:
         raise ValueError("Comando inválido para o atuador")
     result = {"_id": ident, "kind": kind, "name": name.strip(), "description": description,
@@ -271,12 +279,25 @@ class Orion:
             headers["Content-Type"] = "application/json"
             data = json.dumps(payload).encode("utf-8")
         req = UrlRequest(ORION + path, headers=headers, data=data, method=method)
-        with urlopen(req, timeout=5) as resp:
-            body = resp.read()
-            return resp.status, (json.loads(body) if body else None)
+        try:
+            with urlopen(req, timeout=5) as resp:
+                body = resp.read()
+                return resp.status, (json.loads(body) if body else None)
+        except HTTPError as exc:
+            # 422 from Orion/IoT Agent must not be reported as execution success.
+            detail = exc.read(1024).decode("utf-8", "replace")
+            raise RuntimeError(f"Orion {method} {path}: HTTP {exc.code}: {detail}") from exc
 
     def station(self):
         _, entity = self.request("GET", f"/v2/entities/{quote(STATION_ID, safe='')}?type={quote(STATION_TYPE)}")
+        return entity
+
+    def actuator(self, actuator):
+        cfg = ACTUATORS[actuator]
+        status, entity = self.request(
+            "GET", f"/v2/entities/{quote(cfg['id'], safe='')}?type={quote(cfg['type'])}")
+        if status != 200 or not isinstance(entity, dict):
+            raise RuntimeError(f"Orion GET {cfg['id']}: resposta inesperada {status}")
         return entity
 
     def command(self, actuator, command=None):
@@ -284,11 +305,13 @@ class Orion:
         command = command or cfg["command"]
         if command not in MANUAL_COMMANDS[actuator]:
             raise ValueError("Comando inválido")
-        body = {command: {"type": "command", "value": ""}}
+        # A API/GUI usa 'close', mas o cadastro real do IoT Agent publica 'closed'.
+        orion_command = "closed" if actuator == "feeder" and command in ("close", "closed") else command
+        body = {orion_command: {"type": "command", "value": ""}}
         status, _ = self.request("PATCH", f"/v2/entities/{quote(cfg['id'], safe='')}/attrs?type={quote(cfg['type'])}", body)
         if status != 204:
             raise RuntimeError(f"PATCH {cfg['id']} respondeu HTTP {status}, esperado 204")
-        log.info("Comando %s enviado ao Orion para %s (HTTP 204 = aceito, não confirma execução física)", command, cfg["id"])
+        log.info("Comando %s enviado ao Orion para %s (HTTP 204 = aceito, não confirma execução física)", orion_command, cfg["id"])
         return status
 
     def ensure_subscription(self):
@@ -335,10 +358,11 @@ class Twin:
         log.info("Regras padrão disponíveis no MongoDB (sem sobrescrever edições existentes).")
 
     def _reset_auto_latch(self, actuator):
-        # O comando manual muda o estado físico possível do equipamento.
-        # Não reutilizar latch nem cooldown de comandos automáticos anteriores.
-        self.db.actuator_state.update_one({"_id": actuator}, {
-            "$set": {"latched": False, "last_attempt_at": None}}, upsert=True)
+        # A ação manual pode alterar o estado físico: invalidar suposições antigas.
+        self.db.actuator_state.update_one({"_id": actuator}, {"$set": {
+            "latched": False, "last_attempt_at": None, "last_requested_command": None,
+            "confirmed": False, "outcome": "needs_reconciliation"},
+            "$unset": {"pulse_until": "", "pulse_rule_id": "", "served_rule_id": ""}}, upsert=True)
 
     def _active_override_locked(self, actuator, now):
         """Deve ser chamada somente com o lock do atuador adquirido."""
@@ -350,6 +374,9 @@ class Twin:
         # Expiração é comparada em cada decisão, não pelo atraso de um índice TTL.
         self.db.actuator_overrides.delete_one({"_id": actuator, "expiresAt": {"$lte": now}})
         self._reset_auto_latch(actuator)
+        if doc.get("command"):
+            self.db.actuator_state.update_one({"_id": actuator}, {"$set": {
+                "last_manual_command": doc["command"]}}, upsert=True)
         log.info("Override de %s expirou; regras automáticas habilitadas", actuator)
         return None
 
@@ -371,6 +398,8 @@ class Twin:
         return min(delays) if delays else None
 
     def manual(self, actuator, command, duration_seconds, request_id=None, now=None):
+        if actuator == "feeder" and command == "closed":
+            command = "close"
         if actuator not in ACTUATORS or command not in MANUAL_COMMANDS.get(actuator, ()):
             raise ValueError("Atuador ou comando não suportado")
         if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or not 1 <= duration_seconds <= MAX_MANUAL_SECONDS:
@@ -427,17 +456,46 @@ class Twin:
             return result
 
     def auto(self, actuator, now=None):
-        now = now or utcnow()
+        """Remove o override e reconcilia com Orion dentro da mesma decisão.
+
+        Ordem de locks igual ao scheduler: rules -> actuator. Se Orion cair,
+        conserva Auto (nunca restaura override) e sinaliza que ficou pendente.
+        """
         if actuator not in ACTUATORS:
             raise ValueError("Atuador inválido")
-        with self.actuator_locks[actuator]:
-            self.db.actuator_overrides.delete_one({"_id": actuator})
-            self._reset_auto_latch(actuator)
-            self.db.events.insert_one({"at": now, "actuator": actuator, "mode": "auto",
-                                       "outcome": "resumed"})
-        # main() acorda e obtém uma leitura NOVA do Orion; não atua com cache.
-        wake.set()
-        return {"actuator": actuator, "mode": "auto", "reevaluation": "queued"}
+        with self.rules_lock:
+            with self.actuator_locks[actuator]:
+                now = now or utcnow()
+                previous = self._active_override_locked(actuator, now)
+                self.db.actuator_overrides.delete_one({"_id": actuator})
+                self._reset_auto_latch(actuator)
+                if previous and previous.get("command"):
+                    # O estado observado pode preceder o último comando manual.
+                    self.db.actuator_state.update_one({"_id": actuator}, {"$set": {
+                        "last_manual_command": previous["command"]}}, upsert=True)
+                self.db.events.insert_one({"at": now, "actuator": actuator,
+                                           "mode": "auto", "outcome": "resumed"})
+            try:
+                # A reconciliação segura todos os locks NA ORDEM CORRETA:
+                # rules_lock -> actuator_locks, sem manter um actuator lock
+                # durante a aquisição de outro (dois /auto nunca se bloqueiam).
+                station = self.orion.station()
+                self.process(station, now=utcnow())
+                self.process_feeder(now=utcnow())
+                st = self.db.actuator_state.find_one({"_id": actuator}) or {}
+                outcome = "reconciled" if st.get("outcome") != "error" else "command_error"
+                result = {"actuator": actuator, "mode": "auto",
+                          "reevaluation": outcome, "desiredCommand": st.get("desired_command"),
+                          "outcome": st.get("outcome"), "confirmed": st.get("confirmed", False)}
+            except Exception as exc:
+                log.exception("Auto de %s: falha na reavaliação", actuator)
+                self.db.actuator_state.update_one({"_id": actuator},
+                    {"$set": {"outcome": "reconciliation_error", "confirmed": False,
+                              "detail": str(exc)}}, upsert=True)
+                result = {"actuator": actuator, "mode": "auto",
+                          "reevaluation": "pending_error", "error": str(exc), "confirmed": False}
+        wake.set()  # Nova tentativa no scheduler, mesmo se a chamada síncrona falhar.
+        return result
 
     def status(self, now=None):
         now = now or utcnow()
@@ -450,6 +508,10 @@ class Twin:
                                      "outcome": item.get("outcome")}
                                     if item else {"mode": "auto"})
         return result
+
+    def actuator_diagnostics(self):
+        return {name: self.db.actuator_state.find_one({"_id": name}) or {}
+                for name in ACTUATORS}
 
     def list_rules(self):
         with self.rules_lock:
@@ -523,37 +585,128 @@ class Twin:
                              "lastCheckedAt": st.get("last_checked_at"),
                              "winning": (actuator_st.get("last_rule_id") == r["_id"] and
                                          actuator_st.get("latched", False) and
+                                          actuator_st.get("outcome") in
+                                          ("accepted_by_orion", "awaiting_telemetry", "observed_desired_state") and
                                          not ((override := self.db.actuator_overrides.find_one({"_id": r["actuator"]}))
                                               and override["expiresAt"] > utcnow()))})
             return rows
 
-    def record_command(self, actuator, reasons, now, command=None):
-        with self.actuator_locks[actuator]:
-            # Verificação e PATCH na mesma seção crítica do POST /manual.
-            if self._active_override_locked(actuator, now):
-                return False
-            state = self.db.actuator_state.find_one({"_id": actuator}) or {}
-            if state.get("last_attempt_at") and (now - state["last_attempt_at"]).total_seconds() < RETRY_SECONDS:
-                return False
-            self.db.actuator_state.update_one({"_id": actuator}, {"$set": {"last_attempt_at": now}}, upsert=True)
-            command_id = str(uuid.uuid4())
-            command = command or ACTUATORS[actuator]["command"]
-            try:
-                code = self.orion.command(actuator, command)
-            except (HTTPError, URLError, TimeoutError, OSError, RuntimeError) as exc:
-                log.error("Falha no comando %s: %s", actuator, exc)
-                self.db.events.insert_one({"at": now, "actuator": actuator, "rules": reasons,
-                                           "commandId": command_id, "mode": "auto",
-                                           "outcome": "error", "detail": str(exc)})
-                return False
-            self.db.events.insert_one({"at": now, "actuator": actuator, "rules": reasons,
-                                       "commandId": command_id, "mode": "auto",
-                                       "command": command, "outcome": "accepted_by_orion", "http_status": code})
-            return True
+    @staticmethod
+    def desired_state(actuator, command):
+        if actuator == "feeder":
+            return "OPEN" if command == "open" else "CLOSED"
+        return "ON" if command == "on" else "OFF"
+
+    @staticmethod
+    def observed_state(entity, actuator):
+        if not isinstance(entity, dict):
+            return None
+        value = entity.get("state")
+        if isinstance(value, dict):
+            value = value.get("value")
+        if value is None:
+            return None
+        value = str(value).strip().upper()
+        aliases = {"OPENED": "OPEN", "CLOSE": "CLOSED", "TRUE": "ON", "FALSE": "OFF",
+                   "1": "ON", "0": "OFF"}
+        value = aliases.get(value, value)
+        if actuator == "feeder":
+            return "OPEN" if value == "ON" else "CLOSED" if value == "OFF" else value
+        return "ON" if value == "OPEN" else "OFF" if value == "CLOSED" else value
+
+    def _reconcile_locked(self, actuator, command, winner_id, now, reasons=None):
+        """Serializado por lock de atuador; nunca confunde HTTP 204 com execução.
+
+        A leitura observada do Orion decide se o estado REAL coincide com o
+        desejado. Comando não confirmado é repetido após RETRY_SECONDS; uma
+        mudança de direção (principalmente OFF) ignora o cooldown de ON.
+        """
+        if self._active_override_locked(actuator, now):
+            return {"outcome": "manual_override", "confirmed": False}
+        if actuator == "feeder" and command == "closed":
+            command = "close"
+        desired = self.desired_state(actuator, command)
+        state = self.db.actuator_state.find_one({"_id": actuator}) or {}
+        reading, observed_at, observation_error = None, None, None
+        try:
+            entity = self.orion.actuator(actuator)
+            reading = self.observed_state(entity, actuator)
+            observed_at = timestamp_for(entity, "state")
+        except Exception as exc:
+            observation_error = str(exc)
+            log.warning("Leitura do estado %s indisponível: %s", actuator, exc)
+        fresh = observed_at is not None and (-5 <= (now - observed_at).total_seconds() <= ACTUATOR_MAX_AGE_SECONDS)
+        last_manual = state.get("last_manual_command")
+        force_safe = (last_manual is not None and last_manual != command) or (
+            command in ("off", "close") and (
+                state.get("force_opposite_of_manual") or
+                (state.get("last_requested_command") in ("on", "open") and
+                 not state.get("confirmed", False))))
+        matched = fresh and reading == desired and not force_safe
+        previous_attempt = state.get("last_attempt_at")
+        prev_command = state.get("last_requested_command")
+        patch = {"desired_command": command, "desired_state": desired,
+                 "last_rule_id": winner_id, "latched": winner_id is not None,
+                 "observed_state": reading, "observed_at": observed_at,
+                 "observed_fresh": fresh, "confirmed": matched,
+                 "last_checked_at": now}
+        if matched:
+            # Telemetria fresca prova o estado observado, não a causalidade do PATCH.
+            was_confirmed = state.get("confirmed", False)
+            patch["outcome"] = "observed_desired_state"
+            patch["detail"] = None
+            patch["force_opposite_of_manual"] = False
+            patch["last_manual_command"] = None
+            self.db.actuator_state.update_one({"_id": actuator}, {"$set": patch}, upsert=True)
+            if not was_confirmed or state.get("desired_command") != command:
+                self.db.events.insert_one({"at": now, "actuator": actuator, "command": command,
+                                           "mode": "auto", "outcome": "observed_desired_state",
+                                           "observedAt": observed_at, "rules": reasons or []})
+            return {"outcome": "observed_desired_state", "confirmed": True}
+        same_request = prev_command == command
+        if state.get("confirmed") and state.get("desired_command") == command and not force_safe:
+            # O estado confirmado anteriormente não garante que o comando
+            # continuará executado: neste ciclo a observação é outra.
+            log.warning("Estado de %s divergiu do desejo %s; nova tentativa", actuator, desired)
+        retry_seconds = (FEED_CLOSE_RETRY_SECONDS if actuator == "feeder" and
+                         command == "close" else RETRY_SECONDS)
+        waiting = (same_request and previous_attempt is not None and
+                   0 <= (now - previous_attempt).total_seconds() < retry_seconds)
+        if waiting:
+            patch["outcome"] = "awaiting_telemetry" if state.get("outcome") != "error" else "error"
+            patch["detail"] = observation_error or state.get("detail")
+            self.db.actuator_state.update_one({"_id": actuator}, {"$set": patch}, upsert=True)
+            return {"outcome": patch["outcome"], "confirmed": False}
+        # Registrar a tentativa ANTES de enviar, para evitar repetição concorrente.
+        command_id = str(uuid.uuid4())
+        patch.update({"last_attempt_at": now, "last_requested_command": command,
+                      "command_id": command_id, "outcome": "sending",
+                      "detail": observation_error})
+        self.db.actuator_state.update_one({"_id": actuator}, {"$set": patch}, upsert=True)
+        try:
+            code = self.orion.command(actuator, command)
+            outcome, detail = "accepted_by_orion", None
+        except Exception as exc:
+            code, outcome, detail = None, "error", str(exc)
+            log.error("Falha Orion %s/%s: %s", actuator, command, exc)
+        self.db.actuator_state.update_one({"_id": actuator}, {"$set": {
+            "outcome": outcome, "detail": detail,
+            "last_manual_command": None if outcome == "accepted_by_orion" else last_manual,
+            "force_opposite_of_manual": False if outcome == "accepted_by_orion" else
+            bool(state.get("force_opposite_of_manual", False))}}, upsert=True)
+        event = {"at": now, "actuator": actuator, "command": command,
+                 "rules": reasons or [], "commandId": command_id, "mode": "auto",
+                 "outcome": outcome, "observedState": reading, "confirmed": False}
+        if code is not None:
+            event["http_status"] = code
+        if detail:
+            event["detail"] = detail
+        self.db.events.insert_one(event)
+        return {"outcome": outcome, "confirmed": False}
 
     def process(self, entity, now=None):
         now = now or utcnow()
-        if not isinstance(entity, dict) or entity.get("id") != STATION_ID:
+        if not isinstance(entity, dict) or entity.get("id") != STATION_ID or entity.get("type", STATION_TYPE) != STATION_TYPE:
             raise ValueError("Entidade Orion inválida ou estação inesperada")
         with self.rules_lock:
             rules = sorted(self.db.rules.find({"enabled": True, "kind": "threshold"}), key=rule_priority)
@@ -566,14 +719,14 @@ class Twin:
                 try:
                     reading = parse_number(entity, rule["metric"])
                     observed = timestamp_for(entity, rule["metric"])
-                    if observed and (now - observed).total_seconds() > SENSOR_MAX_AGE_SECONDS:
+                    if ((REQUIRE_SENSOR_TIMESTAMP and observed is None) or
+                        (observed and not -5 <= (now - observed).total_seconds() <= SENSOR_MAX_AGE_SECONDS)):
                         reading = None
                     state = self.db.rule_state.find_one({"_id": name}) or {}
                     prev = state.get("last_checked_at")
                     if prev is not None and (now - prev).total_seconds() > MAX_GAP_SECONDS:
                         state = {}
-                    active = state.get("active", False)
-                    since = state.get("violation_since")
+                    active, since = state.get("active", False), state.get("violation_since")
                     if reading is None:
                         active, since = False, None
                     elif not active:
@@ -582,10 +735,7 @@ class Twin:
                             since = now
                     else:
                         release = rule.get("release_value", rule["value"])
-                        duration = rule.get("duration_seconds", 0)
                         already_ready = state.get("ready", False)
-                        # Antes da duração mínima: o gatilho precisa permanecer
-                        # violado continuamente. Depois: usa a faixa de histerese.
                         if (not already_ready and not violated(rule, reading)) or (
                             already_ready and ((rule["operator"] == "gt" and reading <= release) or
                                                (rule["operator"] == "lt" and reading >= release))
@@ -600,63 +750,76 @@ class Twin:
                         ready[actuator].append(rule)
                 except (ValueError, TypeError, KeyError) as exc:
                     log.warning("Regra %s inválida: %s", name, exc)
-            for actuator, candidates in ready.items():
-                if actuator == "feeder":
-                    # O alimentador concorre também com feed_daily no scheduler.
-                    continue
+            # Toda iteração reconcilia o estado real, mesmo se não existir regra:
+            # Auto depois de manual ON -> OFF, sem depender de 'latched'.
+            for actuator in ("water_pump", "aerator"):
                 with self.actuator_locks[actuator]:
-                    state = self.db.actuator_state.find_one({"_id": actuator}) or {}
-                    winner = candidates[0] if candidates else None
-                    if winner is None:
-                        if state.get("latched"):
-                            self.db.actuator_state.update_one({"_id": actuator}, {"$set": {
-                                "latched": False, "last_rule_id": None, "last_command": None}}, upsert=True)
-                        continue
-                    same = (state.get("latched") and state.get("last_rule_id") == winner["_id"] and
-                            state.get("last_command", ACTUATORS[actuator]["command"]) == winner.get("command", ACTUATORS[actuator]["command"]))
-                    if not same and self.record_command(actuator, [winner["_id"]], now,
-                                                       winner.get("command")):
-                        self.db.actuator_state.update_one({"_id": actuator}, {"$set": {
-                            "latched": True, "last_rule_id": winner["_id"],
-                            "last_command": winner.get("command", ACTUATORS[actuator]["command"])}}, upsert=True)
+                    winner = ready[actuator][0] if ready[actuator] else None
+                    command = (winner.get("command", "on") if winner else "off")
+                    self._reconcile_locked(actuator, command, winner["_id"] if winner else None,
+                                           now, [winner["_id"]] if winner else [])
 
     def process_feeder(self, now=None):
-        """Arbitra regras do feeder e alimentação periódica por prioridade."""
+        """Pulso de alimentação limitado, com fechamento seguro e prioridade."""
         now = now or utcnow()
         with self.rules_lock:
             with self.actuator_locks["feeder"]:
-                setting = self.db.settings.find_one({"_id": "feeding"})
+                if self._active_override_locked("feeder", now):
+                    return
+                setting = self.db.settings.find_one({"_id": "feeding"}) or {}
+                state = self.db.actuator_state.find_one({"_id": "feeder"}) or {}
                 candidates = []
                 for rule in self.db.rules.find({"enabled": True}):
                     if rule.get("actuator") != "feeder":
                         continue
                     if rule.get("kind") == "periodic":
-                        if rule["_id"] == "feed_daily" and setting and now >= setting["next_due_at"]:
+                        if rule["_id"] == "feed_daily" and now >= setting.get("next_due_at", now + timedelta(days=1)):
                             candidates.append(rule)
-                    elif rule.get("kind") == "threshold":
-                        state = self.db.rule_state.find_one({"_id": rule["_id"]}) or {}
-                        last = state.get("last_checked_at")
-                        if (state.get("ready") and last is not None and 0 <= (now - last).total_seconds() <= SENSOR_MAX_AGE_SECONDS):
+                    else:
+                        st = self.db.rule_state.find_one({"_id": rule["_id"]}) or {}
+                        last = st.get("last_checked_at")
+                        if st.get("ready") and last is not None and 0 <= (now-last).total_seconds() <= SENSOR_MAX_AGE_SECONDS:
                             candidates.append(rule)
                 candidates.sort(key=rule_priority)
-                state = self.db.actuator_state.find_one({"_id": "feeder"}) or {}
-                if not candidates:
-                    if state.get("latched"):
+                winner = candidates[0] if candidates else None
+                pulse_until = state.get("pulse_until")
+                if pulse_until is not None:
+                    if now < pulse_until:
+                        # Um pulso nunca é prorrogado por uma regra sustentada.
                         self.db.actuator_state.update_one({"_id": "feeder"}, {"$set": {
-                            "latched": False, "last_rule_id": None, "last_command": None}}, upsert=True)
+                            "desired_command": "open", "last_rule_id": state.get("pulse_rule_id")}}, upsert=True)
+                        return
+                    result = self._reconcile_locked("feeder", "close", None, now)
+                    if result["outcome"] in ("accepted_by_orion", "observed_desired_state"):
+                        self.db.actuator_state.update_one({"_id": "feeder"},
+                            {"$unset": {"pulse_until": "", "pulse_rule_id": ""}}, upsert=True)
                     return
-                winner = candidates[0]
+                if not winner:
+                    self.db.actuator_state.update_one({"_id": "feeder"},
+                        {"$set": {"served_rule_id": None}}, upsert=True)
+                    self._reconcile_locked("feeder", "close", None, now)
+                    return
                 command = winner.get("command", "open")
-                same = (winner["kind"] == "threshold" and state.get("latched") and
-                        state.get("last_rule_id") == winner["_id"] and state.get("last_command") == command)
-                if not same and self.record_command("feeder", [winner["_id"]], now, command):
+                if state.get("last_manual_command") == "open" and command == "open":
+                    self._reconcile_locked("feeder", "close", None, now)
+                    return
+                if command in ("close", "closed"):
+                    self._reconcile_locked("feeder", "close", winner["_id"], now, [winner["_id"]])
+                    return
+                if winner["kind"] == "threshold" and state.get("served_rule_id") == winner["_id"]:
+                    self._reconcile_locked("feeder", "close", None, now)
+                    return
+                result = self._reconcile_locked("feeder", "open", winner["_id"], now, [winner["_id"]])
+                if result["outcome"] in ("accepted_by_orion", "observed_desired_state"):
+                    self.db.actuator_state.update_one({"_id": "feeder"}, {"$set": {
+                        "pulse_until": now + timedelta(seconds=FEED_OPEN_SECONDS),
+                        "pulse_rule_id": winner["_id"],
+                        "force_opposite_of_manual": True,
+                        "served_rule_id": winner["_id"] if winner["kind"] == "threshold" else None}}, upsert=True)
                     if winner["kind"] == "periodic":
                         self.db.settings.update_one({"_id": "feeding"}, {"$set": {
-                            "next_due_at": now + timedelta(seconds=int(winner["period_seconds"])),
-                            "last_sent_at": now}})
-                    self.db.actuator_state.update_one({"_id": "feeder"}, {"$set": {
-                        "latched": winner["kind"] == "threshold", "last_rule_id": winner["_id"],
-                        "last_command": command}}, upsert=True)
+                            "next_due_at": now + timedelta(seconds=winner["period_seconds"]),
+                            "last_sent_at": now}}, upsert=True)
 
 
 wake = threading.Event()
@@ -736,6 +899,12 @@ def scheduler_loop(twin, stop):
             log.warning("Ciclo do alimentador não concluído: %s", exc)
         try:
             delay = twin.next_expiry_seconds()
+            feeder = twin.db.actuator_state.find_one({"_id": "feeder"}) or {}
+            if feeder.get("pulse_until") is not None:
+                until_close = (feeder["pulse_until"] - utcnow()).total_seconds()
+                if until_close <= 0:
+                    until_close = max(1, min(POLL_SECONDS, FEED_CLOSE_RETRY_SECONDS))
+                delay = min(delay, until_close) if delay is not None else until_close
         except Exception:
             log.exception("Falha ao consultar próxima expiração")
             delay = None
@@ -744,7 +913,7 @@ def scheduler_loop(twin, stop):
 
 
 def validate_configuration():
-    if POLL_SECONDS <= 0 or MAX_GAP_SECONDS <= POLL_SECONDS or RETRY_SECONDS <= 0 or SENSOR_MAX_AGE_SECONDS <= 0:
+    if POLL_SECONDS <= 0 or MAX_GAP_SECONDS <= POLL_SECONDS or RETRY_SECONDS <= 0 or SENSOR_MAX_AGE_SECONDS <= 0 or ACTUATOR_MAX_AGE_SECONDS <= 0 or FEED_OPEN_SECONDS <= 0 or FEED_CLOSE_RETRY_SECONDS <= 0:
         raise ValueError("Configure POLL_SECONDS>0, MAX_GAP_SECONDS>POLL_SECONDS e RETRY_SECONDS>0")
     if MAX_MANUAL_SECONDS < 1:
         raise ValueError("MAX_MANUAL_SECONDS deve ser positivo")
@@ -782,7 +951,7 @@ async def lifespan(application: FastAPI):
             del application.state.twin
 
 
-app = FastAPI(title="Digital Twin - Tanque T001", version="2.0", lifespan=lifespan)
+app = FastAPI(title="Digital Twin - Tanque T001", version="2.1", lifespan=lifespan)
 
 
 class APIError(Exception):
@@ -896,7 +1065,10 @@ def context(request: Request):
 
 @app.get("/status", dependencies=[Depends(require_control)])
 def status(request: Request):
-    return {"actuators": get_twin(request).status()}
+    twin = get_twin(request)
+    return {"actuators": twin.status(),
+            "diagnostics": {name: {key: value for key, value in st.items() if key != "_id"}
+                            for name, st in twin.actuator_diagnostics().items()}}
 
 
 @app.get("/rules", dependencies=[Depends(require_control)])
@@ -956,7 +1128,10 @@ async def manual(request: Request):
 @app.post("/auto", dependencies=[Depends(require_control)])
 async def auto(request: Request):
     data = await read_object(request)
-    return await run_in_threadpool(get_twin(request).auto, normalized_actuator(data))
+    result = await run_in_threadpool(get_twin(request).auto, normalized_actuator(data))
+    return JSONResponse(status_code=503 if result["reevaluation"] == "pending_error" else
+                        502 if result["reevaluation"] == "command_error" else 200,
+                        content=result)
 
 
 if __name__ == "__main__":
