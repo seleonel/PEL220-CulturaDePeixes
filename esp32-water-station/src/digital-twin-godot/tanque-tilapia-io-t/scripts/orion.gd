@@ -16,7 +16,7 @@ func _ready() -> void:
  add_child(_http)
  _http.request_completed.connect(_ao_completar)
 func pedir(metodo: int, caminho: String, corpo, alvo: String = "python", callback: Callable = Callable()) -> void:
- if not caminho.begins_with("/") or caminho.begins_with("//") or caminho.contains("\\"):
+ if not caminho.begins_with("/") or caminho.begins_with("//") or caminho.contains("\\") or caminho.contains(":"):
   _falha(caminho, 0, "Caminho de API Python inválido", callback)
   return
  if _fila.size() >= LIMITE_FILA:
@@ -51,7 +51,7 @@ func _ao_completar(resultado: int, codigo: int, _headers: PackedStringArray, bod
  if not texto.is_empty(): dados = JSON.parse_string(texto)
  if resultado == HTTPRequest.RESULT_SUCCESS and codigo >= 200 and codigo < 300:
   ok["python"] = true
-  ok["orion"] = true # Estado legado no HUD indica API, não conectividade Orion direta.
+  ok["orion"] = false # Godot não verifica conectividade direta do Orion.
   respostas["python"] += 1
  else:
   _falha(str(item.get("caminho", "")), codigo, str(dados.get("error", texto)) if dados is Dictionary else "HTTP %d / rede %d" % [codigo, resultado], Callable())

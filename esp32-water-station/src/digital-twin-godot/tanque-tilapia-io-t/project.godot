@@ -8,27 +8,23 @@
 
 config_version=5
 
-[animation]
-
-compatibility/default_parent_skeleton_in_mesh_instance_3d=true
-
 [application]
 
-config/name="Gêmeo Digital – Tilápias"
+config/name="Gêmeo Digital - Tanque Tilápia"
 run/main_scene="res://principal.tscn"
-config/features=PackedStringArray("4.7", "GL Compatibility")
+config/features=PackedStringArray("4.7")
 
 [autoload]
 
 Config="*res://scripts/config.gd"
 Orion="*res://scripts/orion.gd"
 Gemeo="*res://scripts/gemeo.gd"
-Regras="*res://scripts/regras.gd"
 Modelo="*res://scripts/modelo.gd"
+Regras="*res://scripts/regras.gd"
 
 [dotnet]
 
-project/assembly_name="Gêmeo Digital – Tilápias"
+project/assembly_name="Gêmeo Digital - Tanque Tilápia"
 
 [rendering]
 

@@ -17,7 +17,8 @@ var _auto: CheckButton
 var _cartoes := {}  
 var _detalhe_caixa: PanelContainer  
 var _detalhe: Label  
-var _abas: TabContainer  
+var _abas: TabContainer
+var _navegacao: Array[Button] = []  
 var _graficos := {}  
 var _lista_regras: VBoxContainer  
 var _itens_regra := {}  
@@ -215,19 +216,52 @@ func _atualizar_detalhe() -> void:
 	for k in e:  
 		if not str(k).begins_with("_"):  
 			limpo[k] = e[k]  
-	_detalhe.text = "Snapshot do Python: %s\\n%s" % [selecionado, JSON.stringify(limpo, "  ")]  
+	_detalhe.text = "Snapshot da API Python: %s\\n%s" % [selecionado, JSON.stringify(limpo, "  ")]  
+	if selecionado in Catalogo.ATUADORES_IDS:
+		_detalhe.text += "\nConfirmação de comando (não é estado físico): " + Gemeo.confirmacao_comando(selecionado)
 func _montar_direita() -> void:  
 	var p := _painel(-490, 64, -8, -8, true, false)  
-	_abas = TabContainer.new()  
-	p.add_child(_abas)  
-	_abas.add_child(_aba_historico())  
-	_abas.add_child(_aba_regras())  
-	_abas.add_child(_aba_modelo())  
-	_abas.add_child(_aba_eventos())  
-	_abas.add_child(_aba_plataforma())  
-	for i in 5:
-		_abas.get_tab_bar().set_tab_title(i, ["Telemetria", "Regras", "Modelo & E se...", "Eventos", "Plataforma"][i])  
-	_abas.tab_changed.connect(func(_i: int) -> void: atualizar())  
+	# Cinco títulos não cabem na largura do painel. Menu em duas linhas,
+	# com botões reais, mantém todas as abas acessíveis sem scroll horizontal.
+	var corpo := VBoxContainer.new()
+	corpo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	corpo.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	p.add_child(corpo)
+	var menu := GridContainer.new()
+	menu.columns = 3
+	menu.add_theme_constant_override("h_separation", 4)
+	menu.add_theme_constant_override("v_separation", 4)
+	corpo.add_child(menu)
+	_abas = TabContainer.new()
+	_abas.tabs_visible = false
+	_abas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_abas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	corpo.add_child(_abas)
+	var paginas: Array[Control] = [_aba_historico(), _aba_regras(), _aba_modelo(), _aba_eventos(), _aba_plataforma()]
+	var titulos := ["Telemetria", "Regras", "Modelo & E se...", "Eventos", "Plataforma"]
+	for i in paginas.size():
+		var pagina: Control = paginas[i]
+		pagina.name = titulos[i]
+		_abas.add_child(pagina)
+		var botao := Button.new()
+		botao.text = titulos[i]
+		botao.toggle_mode = true
+		botao.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		botao.pressed.connect(_abrir_aba.bind(i))
+		menu.add_child(botao)
+		_navegacao.append(botao)
+	_abas.tab_changed.connect(func(_i: int) -> void:
+		_sincronizar_navegacao()
+		atualizar()
+	)
+	_abrir_aba(0)
+func _abrir_aba(indice: int) -> void:
+	if _abas == null: return
+	_abas.current_tab = indice
+	_sincronizar_navegacao()
+func _sincronizar_navegacao() -> void:
+	for i in _navegacao.size():
+		_navegacao[i].set_pressed_no_signal(i == _abas.current_tab)
 func _aba_historico() -> Control:  
 	var scroll := ScrollContainer.new()  
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED  
@@ -283,7 +317,7 @@ func _aba_regras() -> Control:
 	corpo.add_child(_lista_regras)  
 	return vb  
 func abrir_editor_regra(id: String) -> void:  
-	_abas.current_tab = 1  
+	_abrir_aba(1)  
 	if id == "":  
 		_editor.limpar()  
 	elif Regras.definicoes.has(id):  
@@ -456,9 +490,12 @@ func atualizar() -> void:
 		var id: String = a["entidade"]  
 		var est := Gemeo.estado_conhecido(id)  
 		var c: Dictionary = _cartoes[id]  
-		c["valor"].text = "—" if est == "" else (a["on"] if est == "ON" else a["off"]).to_upper()  
-		c["valor"].add_theme_color_override("font_color", COR_ON if est == "ON" else Color(0.88, 0.92, 0.96))  
-		c["sub"].text = "MANUAL (operador)" if Gemeo.manual.get(id, false) else "Automático"  
+		c["valor"].text = a["on"].to_upper() if est == "ON" else (a["off"].to_upper() if est == "OFF" else "—")
+		c["valor"].add_theme_color_override("font_color", COR_ON if est == "ON" else (COR_SUAVE if est == "" else Color(0.88, 0.92, 0.96)))
+		var modo := "MANUAL" if Gemeo.manual.get(id, false) else "Automático"
+		var confirmado := Gemeo.confirmacao_comando(id)
+		c["sub"].text = modo + " · " + ("estado sem timestamp da origem" if est != "" and not Gemeo.tem_timestamp(id) else ("estado não observado / expirado" if est == "" else "valor observado pelo Twin (não prova execução física)"))
+		if not confirmado.is_empty(): c["sub"].text += "\nÚltimo comando: " + confirmado + " (não confirma execução)"
 		c["auto"].visible = Gemeo.manual.get(id, false)  
 	_atualizar_detalhe()  
 	_atualizar_graficos()  
@@ -472,59 +509,52 @@ func _regra_operacao(_tipo: String, _id: String) -> void:
 	_btn_nova_regra.disabled = false
 func _atualizar_graficos() -> void:
 	if _graficos.is_empty(): return
-	
 	var agora_s := Gemeo.agora()
 	var inicio := agora_s - Config.janela_minutos * 60.0
 	for chave in ["o2", "temp", "ph_sal", "atuadores"]:
-		var graf = _graficos[chave]
-		graf.t0 = inicio
-		graf.t1 = agora_s
-		var o2 = _graficos["o2"]
-		o2.series = [{"nome":"O2", "cor":Color("#4dabf7"), "pontos":_serie(Catalogo.OXIGENIO, "oxygenLevel")}, {"nome":"Previsão", "cor":Color("#ffd43b"), "pontos":Gemeo.series.get("modelo|oxygenLevel", [])}]
-		o2.referencias = [{"y":Catalogo.O2_CRITICO, "cor":Color("#ff8787")}, {"y":Catalogo.O2_IDEAL, "cor":Color("#69db7c")}]
-		var temp = _graficos["temp"]
-		temp.series = [{"nome":"Temp", "cor":Color("#ffa94d"), "pontos":_serie(Catalogo.TEMP, "waterTemperature")}]
-		var ph_sal = _graficos["ph_sal"]
-		ph_sal.series = [{"nome":"pH", "cor":Color("#69db7c"), "pontos":_serie(Catalogo.PH, "phLevel")}, {"nome":"Sal", "cor":Color("#9775fa"), "pontos":_serie(Catalogo.SALINIDADE, "salinityLevel")}]
-		var atua = _graficos["atuadores"]
-		atua.series = [
+		_graficos[chave].t0 = inicio
+		_graficos[chave].t1 = agora_s
+	var o2 = _graficos["o2"]
+	o2.series = [{"nome":"O2", "cor":Color("#4dabf7"), "pontos":_serie(Catalogo.OXIGENIO, "oxygenLevel")}, {"nome":"Previsão", "cor":Color("#ffd43b"), "pontos":Gemeo.series.get("modelo|oxygenLevel", [])}]
+	o2.referencias = [{"y":Catalogo.O2_CRITICO, "cor":Color("#ff8787")}, {"y":Catalogo.O2_IDEAL, "cor":Color("#69db7c")}]
+	_graficos["temp"].series = [{"nome":"Temp", "cor":Color("#ffa94d"), "pontos":_serie(Catalogo.TEMP, "waterTemperature")}]
+	_graficos["ph_sal"].series = [{"nome":"pH", "cor":Color("#69db7c"), "pontos":_serie(Catalogo.PH, "phLevel")}, {"nome":"Sal", "cor":Color("#9775fa"), "pontos":_serie(Catalogo.SALINIDADE, "salinityLevel")}]
+	_graficos["atuadores"].series = [
 		{"nome":"Alimentador", "cor":Color("#69db7c"), "pontos":_serie(Catalogo.ALIMENTADOR, "state")},
 		{"nome":"Bomba", "cor":Color("#4dabf7"), "pontos":_serie(Catalogo.BOMBA, "state")},
 		{"nome":"Aerador", "cor":Color("#63e6be"), "pontos":_serie(Catalogo.AERADOR, "state")}
-		]
-	for graf in [_graficos["o2"], _graficos["temp"], _graficos["ph_sal"], _graficos["atuadores"]]: graf.queue_redraw()
-
+	]
+	for chave in ["o2", "temp", "ph_sal", "atuadores"]: _graficos[chave].queue_redraw()
 func _atualizar_modelo() -> void:
 	if _modelo_txt == null: return
 	if not Modelo.pronto:
 		_modelo_txt.text = "Modelo preditivo aguardando as quatro medidas da estação.\nSimulação local apenas visual, sem controle físico."
-	return
+		return
 	var nomes := ["aerador", "bomba", "alimentador"]
 	var cenario := {}
 	for i in _cenario.size():
 		if _cenario[i].selected > 0: cenario[nomes[i]] = _cenario[i].selected == 1
-		var previsao: Array = Modelo.prever(60.0, cenario)
-		if previsao.is_empty(): return
-		var ultimo: Array = previsao[-1]
-		_modelo_txt.text = "Oxigênio: %.2f mg/L | previsto: %.2f | resíduo: %.2f\nCenário local em 60 min: %.1f °C, %.2f mg/L, %.2f ppt, pH %.2f\nHipóteses demonstrativas (50 m³), sem ação nos dispositivos." % [Modelo.medido_o2, Modelo.previsto_o2, Modelo.residuo_o2, ultimo[1], ultimo[2], ultimo[3], ultimo[4]]
-		var pontos_o2 := []
-		var pontos_temp := []
-		for item in previsao:
-			pontos_o2.append([item[0], item[2]])
-			pontos_temp.append([item[0], item[1]])
-			var g1 = _graficos["prev_o2"]
-			var g2 = _graficos["prev_t"]
-			for g in [g1, g2]:
-				g.t0 = 0.0
-				g.t1 = 60.0
-				g1.series = [{"nome":"O2 simulado", "cor":Color("#4dabf7"), "pontos":pontos_o2}]
-				g2.series = [{"nome":"Temp simulada", "cor":Color("#ffa94d"), "pontos":pontos_temp}]
-				g1.queue_redraw()
-				g2.queue_redraw()
-		
+	var previsao: Array = Modelo.prever(60.0, cenario)
+	if previsao.is_empty(): return
+	var ultimo: Array = previsao[-1]
+	_modelo_txt.text = "Oxigênio: %.2f mg/L | previsto: %.2f | resíduo: %.2f\nCenário local em 60 min: %.1f °C, %.2f mg/L, %.2f ppt, pH %.2f\nHipóteses demonstrativas (50 m³), sem ação nos dispositivos." % [Modelo.medido_o2, Modelo.previsto_o2, Modelo.residuo_o2, ultimo[1], ultimo[2], ultimo[3], ultimo[4]]
+	var pontos_o2 := []
+	var pontos_temp := []
+	for item in previsao:
+		pontos_o2.append([item[0], item[2]])
+		pontos_temp.append([item[0], item[1]])
+	var g1 = _graficos["prev_o2"]
+	var g2 = _graficos["prev_t"]
+	for g in [g1, g2]:
+		g.t0 = 0.0
+		g.t1 = 60.0
+	g1.series = [{"nome":"O2 simulado", "cor":Color("#4dabf7"), "pontos":pontos_o2}]
+	g2.series = [{"nome":"Temp simulada", "cor":Color("#ffa94d"), "pontos":pontos_temp}]
+	g1.queue_redraw()
+	g2.queue_redraw()
 func _atualizar_plataforma() -> void:
 	if _plataforma == null: return
-	_plataforma.text = "[b]Integração:[/b] Godot → Python Digital Twin → Orion → IoT Agent → ESP32 Workstation → atuadores\n"
+	_plataforma.text = "[b]Integração:[/b] Godot → Digital Twin Python → Orion → IoT Agent → MQTT → ESP32 Motor Commander → atuadores\n"
 	_plataforma.text += "Python API: %s\nEstado da API: %s\nRespostas: %d | Erros: %d\n" % [Config.digital_twin_url, "conectada" if Orion.ok["python"] else "indisponível", Orion.respostas["python"], Orion.erros]
 	if not Orion.ultimo_erro.is_empty(): _plataforma.text += "Último erro: %s\n" % Orion.ultimo_erro
-	_plataforma.text += "Regras: %d | Ativas: %d\nControle manual: override com duração %d s; somente Python pode enviar comandos.\nModelo: exibição local, sem autoridade de comando." % [Regras.ordem.size(), Regras.quantas_ativas(), Config.manual_segundos]
+	_plataforma.text += "Regras: %d | Ativas: %d\nControle manual: override com duração %d s. Aceite Orion não prova execução física.\nModelo: exibição local, sem autoridade de comando." % [Regras.ordem.size(), Regras.quantas_ativas(), Config.manual_segundos]

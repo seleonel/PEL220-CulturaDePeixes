@@ -76,7 +76,7 @@ func _estados(area: Rect2, f: Font) -> void:
   var pontos: Array = s["pontos"]
   for k in pontos.size():
    var ta := float(pontos[k][0])
-   var tb := float(pontos[k + 1][0]) if k + 1 < pontos.size() else t1
+   var tb := minf(float(pontos[k + 1][0]) if k + 1 < pontos.size() else t1, ta + Config.idade_maxima)
    if tb < t0 or not Catalogo.ligado(pontos[k][1]): continue
    var xa := clampf(_x(ta, area), area.position.x, area.end.x)
    var xb := clampf(_x(tb, area), area.position.x, area.end.x)

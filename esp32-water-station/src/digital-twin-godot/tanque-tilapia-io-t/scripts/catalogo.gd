@@ -47,17 +47,31 @@ static func num(v, padrao: float = 0.0) -> float:
  return float(v) if numero(v) else padrao
 static func fmt_ou(v, casas: int) -> String:
  return fmt(float(v), casas) if numero(v) else "—"
+static func normalizar_estado(v) -> String:
+ if v is bool: return "ON" if v else "OFF"
+ if v is int and v in [0, 1]: return "ON" if v == 1 else "OFF"
+ if v is float and v in [0.0, 1.0]: return "ON" if v == 1.0 else "OFF"
+ if v == null: return ""
+ var texto := str(v).strip_edges().to_upper()
+ if texto in ["ON", "TRUE", "1", "OPEN", "OPENED", "LIGADO", "RUNNING", "ACTIVE"]: return "ON"
+ if texto in ["OFF", "FALSE", "0", "CLOSE", "CLOSED", "DESLIGADO", "STOPPED", "INACTIVE"]: return "OFF"
+ return ""  # UNKNOWN, PENDING e erro não equivalem a desligado.
 static func ligado(v) -> bool:
- if v is bool: return v
- return str(v).to_upper() in ["ON", "TRUE", "1", "OPEN", "OPENED"]
+ return normalizar_estado(v) == "ON"
 static func iso_para_unix(texto: String) -> float:
  if texto.length() < 19: return 0.0
  var base := texto.substr(0, 19)
  var unix := float(Time.get_unix_time_from_datetime_string(base))
- if texto.length() > 20 and texto[19] == ".":
-  var fim := 20
+ var fim := 19
+ if texto.length() > 19 and texto[19] == ".":
+  fim = 20
   while fim < texto.length() and texto[fim] >= "0" and texto[fim] <= "9": fim += 1
-  unix += float("0." + texto.substr(20, fim - 20))
+  if fim > 20: unix += float("0." + texto.substr(20, fim - 20))
+ if fim + 6 <= texto.length() and texto.substr(fim, 1) in ["+", "-"]:
+  var hh := texto.substr(fim + 1, 2).to_int()
+  var mm := texto.substr(fim + 4, 2).to_int()
+  var off := hh * 3600 + mm * 60
+  unix += -off if texto[ fim ] == "+" else off
  return unix
 static func iso_agora() -> String:
  return Time.get_datetime_string_from_system(true) + "Z"

@@ -62,7 +62,14 @@ func _ao_contexto() -> void:
  var zo2 = Gemeo.valor_fresco(Catalogo.OXIGENIO, "oxygenLevel")
  var zsal = Gemeo.valor_fresco(Catalogo.SALINIDADE, "salinityLevel")
  var zph = Gemeo.valor_fresco(Catalogo.PH, "phLevel")
- if zt == null or zo2 == null or zsal == null or zph == null: return
+ if zt == null or zo2 == null or zsal == null or zph == null:
+  pronto = false
+  return
+ for id in Catalogo.ATUADORES_IDS:
+  if Gemeo.estado_conhecido(id).is_empty():
+   # Desconhecido não deve ser convertido em atuador OFF no modelo.
+   pronto = false
+   return
  var agora_s := Gemeo.agora()
  var novo := PackedFloat64Array([
   1.0 if Gemeo.estado_conhecido(Catalogo.ALIMENTADOR) == "ON" else 0.0,

@@ -1,5 +1,5 @@
 extends Node3D  
-## Tanque de Tilápia em 3D (procedural, reativo aos estados recebidos do Python)  
+## Tanque de Tilápia em 3D (procedural, reativo aos estados observados via Python)  
 const Catalogo = preload("res://scripts/catalogo.gd")  
 const L := 3.6          # comprimento (x)  
 const W := 2.2          # largura (z)  
@@ -323,7 +323,7 @@ func _montar_cardume(qtd: int) -> void:
 			"fase": randf_range(0.0, TAU)  
 		})  
 # ---------------------------------------------------------------------------  
-# Atualização Visual (Orion + Animação Contínua)  
+# Atualização Visual (somente dados observados via Digital Twin Python)  
 # ---------------------------------------------------------------------------  
 func atualizar() -> void:  
 	var o2 = Gemeo.valor_fresco(Catalogo.OXIGENIO, "oxygenLevel")  
@@ -412,7 +412,7 @@ func _atualizar_rotulos() -> void:
 			_:  
 				var a := Catalogo.atuador(id)  
 				var est := Gemeo.estado_conhecido(id)  
-				texto += "\\n" + ("—" if est == "" else (str(a.get("on", "ON")) if est == "ON" else str(a.get("off", "OFF"))).to_upper())  
+				texto += "\\n" + ("—" if est == "" else (str(a.get("on", "ON")) if est == "ON" else (str(a.get("off", "OFF")) if est == "OFF" else "—")).to_upper())  
 				if Modelo.alertas.has(id):  
 					texto += "\\nalerta: verificar"  
 		l.text = texto  

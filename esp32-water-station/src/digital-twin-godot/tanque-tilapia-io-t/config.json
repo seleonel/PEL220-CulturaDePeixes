@@ -1,1 +1,8 @@
-{"digital_twin_url":"http://127.0.0.1:8010","intervalo_contexto":3.0,"idade_maxima":90.0,"manual_segundos":300,"modo_demonstracao":false}
+{
+    "digital_twin_url": "http://127.0.0.1:8010",
+    "control_token": "cefdbb4feb0a3d003089298d75a0cae99704c5306afa8e1a149e64cd27fd26f325e81884d5906f3eacf646ed62352577bd7dc9ddbc053c2ae20c0634c62e077b",
+    "intervalo_contexto": 3.0,
+    "idade_maxima": 90.0,
+    "manual_segundos": 300,
+    "modo_demonstracao": false
+}

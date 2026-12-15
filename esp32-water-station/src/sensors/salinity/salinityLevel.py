@@ -363,7 +363,7 @@ def get_salinity_level(
         
         sensor = get_sensor()
         resultado = sensor.step(
-            dt_segundos=3600,
+            dt_segundos=5,
             hora_dia=hora_dia,
             temp_c=temp_c,
             biomassa_kg=biomassa_kg,
@@ -398,7 +398,7 @@ def calculate_salinity_level_post(request: SalinitySensorRequest):
     try:
         sensor = get_sensor()
         resultado = sensor.step(
-            dt_segundos=3600,
+            dt_segundos=5,
             hora_dia=request.hora_dia,
             temp_c=request.temp_c,
             biomassa_kg=request.biomassa_kg,
