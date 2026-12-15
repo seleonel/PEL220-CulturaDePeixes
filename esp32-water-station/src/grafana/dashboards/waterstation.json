@@ -1,129 +1,963 @@
 {
-  "uid": "waterstation-ws001",
-  "title": "Tanque T001 - WaterStation",
-  "schemaVersion": 39,
-  "version": 1,
-  "refresh": "5s",
-  "time": {
-    "from": "now-15m",
-    "to": "now"
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
   },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "links": [],
+  "liveNow": false,
   "panels": [
     {
-      "id": 1,
-      "type": "timeseries",
-      "title": "Temperatura da agua",
+      "collapsed": false,
       "gridPos": {
-        "h": 9,
-        "w": 12,
+        "h": 1,
+        "w": 24,
         "x": 0,
         "y": 0
       },
+      "id": 101,
+      "panels": [],
+      "title": "Agora — Condições da Água e Saúde dos Sensores (Operador & Manutenção)",
+      "type": "row"
+    },
+    {
       "datasource": {
         "type": "mysql",
         "uid": "piscicultura-mysql"
       },
-      "targets": [
-        {
-          "refId": "A",
-          "rawSql": "SELECT CAST(recvTimeTs AS UNSIGNED)/1000 AS time, CAST(attrValue AS DECIMAL(10,3)) AS value FROM `urn_ngsi-ld_WaterStation_WS001_WaterStation` WHERE attrName = 'waterTemperature' AND $__unixEpochFilter(CAST(recvTimeTs AS UNSIGNED)/1000) ORDER BY recvTimeTs ASC",
-          "format": "time_series"
-        }
-      ],
+      "description": "Faixa ideal para Tilápia-do-Nilo: 26,0 °C a 30,0 °C (RF3).",
       "fieldConfig": {
         "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 26
+              },
+              {
+                "color": "red",
+                "value": 30.01
+              }
+            ]
+          },
           "unit": "celsius"
         },
         "overrides": []
       },
-      "options": {}
+      "gridPos": {
+        "h": 5,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "piscicultura-mysql"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  FLOOR(recvTimeTs / 1000) AS \"time\",\n  CAST(attrValue AS DECIMAL(10,2)) AS \"Temperatura\"\nFROM `tanque01_urn_ngsi-ld_WaterStation_WS001_WaterStation`\nWHERE attrName = 'waterTemperature'\nORDER BY recvTimeTs DESC\nLIMIT 1",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        }
+      ],
+      "title": "A água está quente demais?",
+      "type": "stat"
     },
     {
-      "id": 2,
-      "type": "timeseries",
-      "title": "Oxigenio dissolvido",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 12,
-        "y": 0
-      },
       "datasource": {
         "type": "mysql",
         "uid": "piscicultura-mysql"
       },
-      "targets": [
-        {
-          "refId": "A",
-          "rawSql": "SELECT CAST(recvTimeTs AS UNSIGNED)/1000 AS time, CAST(attrValue AS DECIMAL(10,3)) AS value FROM `urn_ngsi-ld_WaterStation_WS001_WaterStation` WHERE attrName = 'oxygenLevel' AND $__unixEpochFilter(CAST(recvTimeTs AS UNSIGNED)/1000) ORDER BY recvTimeTs ASC",
-          "format": "time_series"
-        }
-      ],
+      "description": "Faixa ideal para Tilápia-do-Nilo: >= 4,5 mg/L (RF2).",
       "fieldConfig": {
         "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 2,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 4.5
+              }
+            ]
+          },
+          "unit": "mg/L"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 5,
+        "x": 4,
+        "y": 1
+      },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "piscicultura-mysql"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  FLOOR(recvTimeTs / 1000) AS \"time\",\n  CAST(attrValue AS DECIMAL(10,2)) AS \"Oxigênio\"\nFROM `tanque01_urn_ngsi-ld_WaterStation_WS001_WaterStation`\nWHERE attrName = 'oxygenLevel'\nORDER BY recvTimeTs DESC\nLIMIT 1\n",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        }
+      ],
+      "title": "Há oxigênio suficiente na água?",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "mysql",
+        "uid": "piscicultura-mysql"
+      },
+      "description": "Idade da última gravação de cada grandeza no MySQL. Verde < 15s, Âmbar 15-59s, Vermelho >= 60s.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "max": 60,
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 15
+              },
+              {
+                "color": "red",
+                "value": 60
+              }
+            ]
+          },
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 7,
+        "x": 9,
+        "y": 1
+      },
+      "id": 6,
+      "options": {
+        "displayMode": "lcd",
+        "maxVizHeight": 300,
+        "minVizHeight": 10,
+        "minVizWidth": 0,
+        "namePlacement": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^idade$/",
+          "values": true
+        },
+        "showUnfilled": true,
+        "sizing": "auto",
+        "valueMode": "color"
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "piscicultura-mysql"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  attrName AS \"sensor\",\n  ROUND((UNIX_TIMESTAMP(NOW(3)) * 1000 - MAX(CAST(recvTimeTs AS UNSIGNED))) / 1000, 0) AS \"idade\"\nFROM `tanque01_urn_ngsi-ld_WaterStation_WS001_WaterStation`\nWHERE attrName IN ('waterTemperature', 'oxygenLevel', 'phLevel', 'salinityLevel')\nGROUP BY attrName\nORDER BY attrName ASC",
+          "refId": "A"
+        }
+      ],
+      "title": "Algum dispositivo parou de funcionar? (Idade do dado)",
+      "type": "bargauge"
+    },
+    {
+      "datasource": {
+        "type": "mysql",
+        "uid": "piscicultura-mysql"
+      },
+      "description": "Mapa de ativação/desativação dos atuadores do WaterStation",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "fillOpacity": 70,
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineWidth": 0,
+            "spanNulls": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 8,
+        "x": 16,
+        "y": 1
+      },
+      "id": 103,
+      "options": {
+        "alignValue": "left",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "mergeValues": true,
+        "rowHeight": 0.9,
+        "showValue": "auto",
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      },
+      "targets": [
+        {
+          "dataset": "mysql",
+          "datasource": {
+            "type": "mysql",
+            "uid": "piscicultura-mysql"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT\r\n  FLOOR(recvTimeTs / 1000) AS \"time\",\r\n  attrValue AS \"Bomba\"\r\nFROM `tanque01_urn_ngsi-ld_WaterPump_P001_WaterPump`\r\nWHERE attrName = 'state'\r\n  -- AND $__unixEpochFilter(FLOOR(recvTimeTs / 1000))\r\nORDER BY recvTimeTs ASC\r\n\r\nSELECT\r\n  FLOOR(recvTimeTs / 1000) AS \"time\",\r\n  attrValue AS \"Aerador\"\r\nFROM `tanque01_urn_ngsi-ld_Aerator_A001_Aerator`\r\nWHERE attrName = 'state'\r\n  -- AND $__unixEpochFilter(FLOOR(recvTimeTs / 1000))\r\nORDER BY recvTimeTs ASC\r\n\r\nSELECT\r\n  FLOOR(recvTimeTs / 1000) AS \"time\",\r\n  attrValue AS \"Alimentador\"\r\nFROM `tanque01_urn_ngsi-ld_Feeder_F001_Feeder`\r\nWHERE attrName = 'state'\r\n  -- AND $__unixEpochFilter(FLOOR(recvTimeTs / 1000))\r\nORDER BY recvTimeTs ASC\r\n",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        }
+      ],
+      "title": "Atuadores",
+      "type": "state-timeline"
+    },
+    {
+      "datasource": {
+        "type": "mysql",
+        "uid": "piscicultura-mysql"
+      },
+      "description": "Faixa ideal para Tilápia-do-Nilo: 6,5 a 8,5 (RF4).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 2,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 6.5
+              },
+              {
+                "color": "red",
+                "value": 8.51
+              }
+            ]
+          },
           "unit": "none"
         },
         "overrides": []
       },
-      "options": {}
+      "gridPos": {
+        "h": 5,
+        "w": 5,
+        "x": 0,
+        "y": 6
+      },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 74
+        },
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "piscicultura-mysql"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  FLOOR(recvTimeTs / 1000) AS \"time\",\n  CAST(attrValue AS DECIMAL(10,2)) AS \"pH\"\nFROM `tanque01_urn_ngsi-ld_WaterStation_WS001_WaterStation`\nWHERE attrName = 'phLevel'\nORDER BY recvTimeTs DESC\nLIMIT 1\n",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        }
+      ],
+      "title": "O pH da água está desbalanceado?",
+      "type": "stat"
     },
     {
-      "id": 3,
-      "type": "timeseries",
-      "title": "pH",
+      "datasource": {
+        "type": "mysql",
+        "uid": "piscicultura-mysql"
+      },
+      "description": "Faixa ideal para Tilápia-do-Nilo: <= 5,0 ppt (RF5).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 2,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 5.01
+              }
+            ]
+          },
+          "unit": "ppt"
+        },
+        "overrides": []
+      },
       "gridPos": {
-        "h": 9,
+        "h": 5,
+        "w": 4,
+        "x": 5,
+        "y": 6
+      },
+      "id": 5,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "piscicultura-mysql"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  FLOOR(recvTimeTs / 1000) AS \"time\",\n  CAST(attrValue AS DECIMAL(10,2)) AS \"Salinidade\"\nFROM `tanque01_urn_ngsi-ld_WaterStation_WS001_WaterStation`\nWHERE attrName = 'salinityLevel'\nORDER BY recvTimeTs DESC\nLIMIT 1\n",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        }
+      ],
+      "title": "Há sal demais na água?",
+      "type": "stat"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 11
+      },
+      "id": 102,
+      "panels": [],
+      "title": "Histórico e Tendências (Técnico de Aquicultura)",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "mysql",
+        "uid": "piscicultura-mysql"
+      },
+      "description": "Correlação temporal entre Temperatura (°C) e Oxigênio Dissolvido (mg/L).",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Temperatura (°C)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "celsius"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "orange",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Oxigênio (mg/L)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "mg/L"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "blue",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
         "w": 12,
         "x": 0,
-        "y": 9
+        "y": 12
       },
-      "datasource": {
-        "type": "mysql",
-        "uid": "piscicultura-mysql"
+      "id": 7,
+      "options": {
+        "legend": {
+          "calcs": [
+            "min",
+            "max",
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
       },
+      "pluginVersion": "10.4.0",
       "targets": [
         {
+          "dataset": "mysql",
+          "datasource": {
+            "type": "mysql",
+            "uid": "piscicultura-mysql"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\r\n  FLOOR(recvTimeTs / 1000) AS \"time\",\r\n  AVG(CAST(attrValue AS DECIMAL(10,2))) AS \"Temperatura (°C)\"\r\nFROM `tanque01_urn_ngsi-ld_WaterStation_WS001_WaterStation`\r\nWHERE attrName = 'waterTemperature'\r\nGROUP BY 1\r\nORDER BY 1 ASC",
           "refId": "A",
-          "rawSql": "SELECT CAST(recvTimeTs AS UNSIGNED)/1000 AS time, CAST(attrValue AS DECIMAL(10,3)) AS value FROM `urn_ngsi-ld_WaterStation_WS001_WaterStation` WHERE attrName = 'phLevel' AND $__unixEpochFilter(CAST(recvTimeTs AS UNSIGNED)/1000) ORDER BY recvTimeTs ASC",
-          "format": "time_series"
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        },
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "piscicultura-mysql"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  FLOOR(recvTimeTs / 1000) AS \"time\",\n  AVG(CAST(attrValue AS DECIMAL(10,2))) AS \"Oxigênio (mg/L)\"\nFROM `tanque01_urn_ngsi-ld_WaterStation_WS001_WaterStation`\nWHERE attrName = 'oxygenLevel'\nGROUP BY 1\nORDER BY 1 ASC",
+          "refId": "B",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
         }
       ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "options": {}
+      "title": "Como a água reagiu ao aerador e à bomba? (Temp × OD)",
+      "type": "timeseries"
     },
     {
-      "id": 4,
-      "type": "timeseries",
-      "title": "Salinidade",
-      "gridPos": {
-        "h": 9,
-        "w": 12,
-        "x": 12,
-        "y": 9
-      },
       "datasource": {
         "type": "mysql",
         "uid": "piscicultura-mysql"
       },
-      "targets": [
-        {
-          "refId": "A",
-          "rawSql": "SELECT CAST(recvTimeTs AS UNSIGNED)/1000 AS time, CAST(attrValue AS DECIMAL(10,3)) AS value FROM `urn_ngsi-ld_WaterStation_WS001_WaterStation` WHERE attrName = 'salinityLevel' AND $__unixEpochFilter(CAST(recvTimeTs AS UNSIGNED)/1000) ORDER BY recvTimeTs ASC",
-          "format": "time_series"
-        }
-      ],
+      "description": "Evolução temporal de pH e Salinidade (ppt) no tanque T001.",
       "fieldConfig": {
         "defaults": {
-          "unit": "none"
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 4,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "pH"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "green",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Salinidade (ppt)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ppt"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "purple",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
       },
-      "options": {}
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 12
+      },
+      "id": 8,
+      "options": {
+        "legend": {
+          "calcs": [
+            "min",
+            "max",
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "10.4.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "piscicultura-mysql"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  FLOOR(recvTimeTs / 1000) AS \"time\",\n  AVG(CAST(attrValue AS DECIMAL(10,2))) AS \"pH\"\nFROM `tanque01_urn_ngsi-ld_WaterStation_WS001_WaterStation`\nWHERE attrName = 'phLevel'\nGROUP BY 1\nORDER BY 1 ASC\n",
+          "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        },
+        {
+          "datasource": {
+            "type": "mysql",
+            "uid": "piscicultura-mysql"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT\n  FLOOR(recvTimeTs / 1000) AS \"time\",\n  AVG(CAST(attrValue AS DECIMAL(10,2))) AS \"Salinidade (ppt)\"\nFROM `tanque01_urn_ngsi-ld_WaterStation_WS001_WaterStation`\nWHERE attrName = 'salinityLevel'\nGROUP BY 1\nORDER BY 1 ASC\n",
+          "refId": "B",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        }
+      ],
+      "title": "Evolução Química da Água (pH × Salinidade)",
+      "type": "timeseries"
     }
-  ]
+  ],
+  "refresh": "5s",
+  "schemaVersion": 39,
+  "tags": [
+    "pel220"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "",
+  "title": "Tanque T001 - WaterStation (PEL220)",
+  "uid": "pel220-tanque-t001",
+  "version": 1,
+  "weekStart": ""
 }
