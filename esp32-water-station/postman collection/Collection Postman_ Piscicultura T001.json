@@ -1,0 +1,846 @@
+{
+  "info": {
+    "name": "Piscicultura T001 - Testes Fisicos e Regras",
+    "description": "Testes para a arquitetura com tank-physics como estado fisico independente. Regras de 300 s exigem condicao sustentada; verifique /rules/status e estado observado, nao apenas HTTP 204. Rotas fisicas exceto /estado e /test/oxygen sao candidatas a validar, nao contratos confirmados.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 - Estado fisico e comunicacao",
+      "item": [
+        {
+          "name": "Tank Physics - Estado",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{physicsUrl}}/estado",
+            "description": "Estado fisico e comparacao. Confirmar se o modo e independente dos sensores."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Digital Twin - Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{twinUrl}}/health",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Digital Twin - Context",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{twinUrl}}/context",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "ESP32 - Telemetria",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{esp32Url}}/telemetry",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Orion - WaterStation",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "fiware-service",
+                "value": "{{fiwareService}}",
+                "type": "text"
+              },
+              {
+                "key": "fiware-servicepath",
+                "value": "{{servicePath}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{orionUrl}}/v2/entities/{{waterStationId}}?options=keyValues",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - Testes fisicos (modo laboratorio)",
+      "description": "Os testes alteram o ambiente fisico, nao apenas a telemetria da ESP32. Apenas /test/oxygen foi documentado na conversa; demais endpoints precisam ser confirmados no codigo em execucao.",
+      "item": [
+        {
+          "name": "Oxigenio baixo 2 mg/L por 6 min",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Physics-Test-Token",
+                "value": "{{physicsTestToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{physicsUrl}}/test/oxygen",
+            "description": "Endpoint descrito para o pacote recente. O efeito real depende da versao implantada e de X-Physics-Test-Token.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": 2.0,\n  \"durationSeconds\": 360\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Oxigenio recuperado 6.5 mg/L por 2 min",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Physics-Test-Token",
+                "value": "{{physicsTestToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{physicsUrl}}/test/oxygen",
+            "description": "Usa o mesmo contrato de teste de oxigenio.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": 6.5,\n  \"durationSeconds\": 120\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Temperatura alta 32 C (validar rota)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Physics-Test-Token",
+                "value": "{{physicsTestToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{physicsUrl}}/test/temperature",
+            "description": "ROTA CANDIDATA, NAO CONFIRMADA. Se retornar 404, nao assumir que o sensor falhou.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": 32.0,\n  \"durationSeconds\": 360\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Temperatura baixa 24 C (validar rota)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Physics-Test-Token",
+                "value": "{{physicsTestToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{physicsUrl}}/test/temperature",
+            "description": "ROTA CANDIDATA, NAO CONFIRMADA.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": 24.0,\n  \"durationSeconds\": 360\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Salinidade alta 6 ppt (validar rota)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Physics-Test-Token",
+                "value": "{{physicsTestToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{physicsUrl}}/test/salinity",
+            "description": "ROTA CANDIDATA, NAO CONFIRMADA.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": 6.0,\n  \"durationSeconds\": 360\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "pH baixo 6.2 (validar rota)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Physics-Test-Token",
+                "value": "{{physicsTestToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{physicsUrl}}/test/ph",
+            "description": "ROTA CANDIDATA, NAO CONFIRMADA.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": 6.2,\n  \"durationSeconds\": 360\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 - Regras e confirmacao",
+      "item": [
+        {
+          "name": "Regras - Definicoes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{twinUrl}}/rules",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Regras - Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{twinUrl}}/rules/status",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Twin - Diagnostico de atuadores",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{twinUrl}}/status",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Twin - Eventos",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{twinUrl}}/events",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Orion - Aerador observado",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "fiware-service",
+                "value": "{{fiwareService}}",
+                "type": "text"
+              },
+              {
+                "key": "fiware-servicepath",
+                "value": "{{servicePath}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{orionUrl}}/v2/entities/urn:ngsi-ld:Aerator:A001?options=keyValues",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Orion - Bomba observada",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "fiware-service",
+                "value": "{{fiwareService}}",
+                "type": "text"
+              },
+              {
+                "key": "fiware-servicepath",
+                "value": "{{servicePath}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{orionUrl}}/v2/entities/urn:ngsi-ld:WaterPump:P001?options=keyValues",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Orion - Feeder observado",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "fiware-service",
+                "value": "{{fiwareService}}",
+                "type": "text"
+              },
+              {
+                "key": "fiware-servicepath",
+                "value": "{{servicePath}}",
+                "type": "text"
+              }
+            ],
+            "url": "{{orionUrl}}/v2/entities/urn:ngsi-ld:Feeder:F001?options=keyValues",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 - Controles manuais pelo Twin",
+      "description": "Use apenas para teste. Nao envie comandos diretamente ao Orion ou ESP32.",
+      "item": [
+        {
+          "name": "Aerador ON manual",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{twinUrl}}/manual",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actuator\": \"aerator\",\n  \"command\": \"on\",\n  \"durationSeconds\": 120\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Aerador AUTO",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{twinUrl}}/auto",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actuator\": \"aerator\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bomba ON manual",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{twinUrl}}/manual",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actuator\": \"water_pump\",\n  \"command\": \"on\",\n  \"durationSeconds\": 120\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Bomba AUTO",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{twinUrl}}/auto",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actuator\": \"water_pump\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Feeder AUTO",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Control-Token",
+                "value": "{{controlToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": "{{twinUrl}}/auto",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"actuator\": \"feeder\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP response received\", function () { pm.expect(pm.response.code).to.be.above(0); });",
+                  "pm.test(\"Success or informative error\", function () { pm.expect(pm.response.code).to.be.below(500); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "physicsUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "physicsTestToken",
+      "value": "PREENCHER_LOCALMENTE"
+    },
+    {
+      "key": "twinUrl",
+      "value": "http://localhost:8010"
+    },
+    {
+      "key": "controlToken",
+      "value": "PREENCHER_LOCALMENTE"
+    },
+    {
+      "key": "esp32Url",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "orionUrl",
+      "value": "http://localhost:1026"
+    },
+    {
+      "key": "fiwareService",
+      "value": "piscicultura"
+    },
+    {
+      "key": "servicePath",
+      "value": "/tanque01"
+    },
+    {
+      "key": "waterStationId",
+      "value": "urn:ngsi-ld:WaterStation:WS001"
+    }
+  ]
+}

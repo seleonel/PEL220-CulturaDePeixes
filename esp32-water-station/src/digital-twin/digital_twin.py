@@ -52,14 +52,14 @@ MAX_MANUAL_SECONDS = int(os.getenv("MAX_MANUAL_SECONDS", "86400"))
 
 # Limiares iniciais editáveis posteriormente em digital_twin.rules.
 # 'duration_seconds': tempo contínuo (a leitura fora de faixa deve permanecer
-# assim nas verificações consecutivas). A condição é estritamente > 300s.
+# assim nas verificações consecutivas). A condição dura >= 300s.
 DEFAULT_RULES = [
-    {"_id": "temperature_low", "kind": "threshold", "metric": "waterTemperature", "operator": "lt", "value": 26, "duration_seconds": 300, "actuator": "water_pump", "enabled": True},
-    {"_id": "temperature_high", "kind": "threshold", "metric": "waterTemperature", "operator": "gt", "value": 30, "duration_seconds": 300, "actuator": "water_pump", "enabled": True},
-    {"_id": "oxygen_low", "kind": "threshold", "metric": "oxygenLevel", "operator": "lt", "value": 4.5, "duration_seconds": 300, "actuator": "aerator", "enabled": True},
-    {"_id": "salinity_high", "kind": "threshold", "metric": "salinityLevel", "operator": "gt", "value": 5, "duration_seconds": 300, "actuator": "water_pump", "enabled": True},
-    {"_id": "ph_low", "kind": "threshold", "metric": "phLevel", "operator": "lt", "value": 6.5, "duration_seconds": 0, "actuator": "water_pump", "enabled": True},
-    {"_id": "ph_high", "kind": "threshold", "metric": "phLevel", "operator": "gt", "value": 8.5, "duration_seconds": 0, "actuator": "water_pump", "enabled": True},
+    {"_id": "temperature_low", "kind": "threshold", "metric": "waterTemperature", "operator": "lt", "value": 26, "release_value": 27, "duration_seconds": 300, "actuator": "water_pump", "enabled": True},
+    {"_id": "temperature_high", "kind": "threshold", "metric": "waterTemperature", "operator": "gt", "value": 30, "release_value": 28, "duration_seconds": 300, "actuator": "water_pump", "enabled": True},
+    {"_id": "oxygen_low", "kind": "threshold", "metric": "oxygenLevel", "operator": "lt", "value": 5.0, "release_value": 6.5, "duration_seconds": 300, "actuator": "aerator", "enabled": True},
+    {"_id": "salinity_high", "kind": "threshold", "metric": "salinityLevel", "operator": "gt", "value": 5, "release_value": 4, "duration_seconds": 300, "actuator": "water_pump", "enabled": True},
+    {"_id": "ph_low", "kind": "threshold", "metric": "phLevel", "operator": "lt", "value": 6.5, "release_value": 7.0, "duration_seconds": 0, "actuator": "water_pump", "enabled": True},
+    {"_id": "ph_high", "kind": "threshold", "metric": "phLevel", "operator": "gt", "value": 8.5, "release_value": 8.0, "duration_seconds": 0, "actuator": "water_pump", "enabled": True},
     {"_id": "feed_daily", "kind": "periodic", "period_seconds": 86400, "actuator": "feeder", "enabled": True},
 ]
 ACTUATORS = {
@@ -583,10 +583,11 @@ class Twin:
                              "priority": r.get("priority", 1), "active": st.get("active", False),
                              "ready": st.get("ready", False), "lastValue": st.get("last_value"),
                              "lastCheckedAt": st.get("last_checked_at"),
-                             "winning": (actuator_st.get("last_rule_id") == r["_id"] and
+                             # Vencedora significa DECISÃO, não comando aceito ou executado.
+                             # Falha no Orion continua visível via /status, sem ocultar a regra.
+                             "winning": (st.get("ready", False) and
+                                         actuator_st.get("last_rule_id") == r["_id"] and
                                          actuator_st.get("latched", False) and
-                                          actuator_st.get("outcome") in
-                                          ("accepted_by_orion", "awaiting_telemetry", "observed_desired_state") and
                                          not ((override := self.db.actuator_overrides.find_one({"_id": r["actuator"]}))
                                               and override["expiresAt"] > utcnow()))})
             return rows
@@ -637,14 +638,23 @@ class Twin:
             log.warning("Leitura do estado %s indisponível: %s", actuator, exc)
         fresh = observed_at is not None and (-5 <= (now - observed_at).total_seconds() <= ACTUATOR_MAX_AGE_SECONDS)
         last_manual = state.get("last_manual_command")
+        previous_attempt = state.get("last_attempt_at")
+        prev_command = state.get("last_requested_command")
+        pending = previous_attempt is not None and not state.get("confirmed", False)
+        # Uma leitura anterior ao PATCH não confirma a execução do PATCH.
+        # Se a decisão trocou de sentido, o comando anterior ainda pode estar
+        # em trânsito mesmo que o GET indique momentaneamente o novo desejo.
+        fresh_after_attempt = (not pending or
+                               (observed_at is not None and observed_at > previous_attempt))
         force_safe = (last_manual is not None and last_manual != command) or (
+            pending and prev_command is not None and prev_command != command) or (
             command in ("off", "close") and (
                 state.get("force_opposite_of_manual") or
                 (state.get("last_requested_command") in ("on", "open") and
                  not state.get("confirmed", False))))
-        matched = fresh and reading == desired and not force_safe
-        previous_attempt = state.get("last_attempt_at")
-        prev_command = state.get("last_requested_command")
+        matched = fresh and fresh_after_attempt and reading == desired and not force_safe
+        # FEED_DISPENSED/FEEDING are telemetry events, not a proof that the
+        # gate currently has the desired OPEN/CLOSED position.
         patch = {"desired_command": command, "desired_state": desired,
                  "last_rule_id": winner_id, "latched": winner_id is not None,
                  "observed_state": reading, "observed_at": observed_at,
@@ -735,14 +745,13 @@ class Twin:
                             since = now
                     else:
                         release = rule.get("release_value", rule["value"])
-                        already_ready = state.get("ready", False)
-                        if (not already_ready and not violated(rule, reading)) or (
-                            already_ready and ((rule["operator"] == "gt" and reading <= release) or
-                                               (rule["operator"] == "lt" and reading >= release))
-                        ):
+                        # Histerese vale desde o primeiro cruzamento do gatilho,
+                        # inclusive durante o período mínimo de permanência.
+                        if ((rule["operator"] == "gt" and reading <= release) or
+                            (rule["operator"] == "lt" and reading >= release)):
                             active, since = False, None
                     duration = rule.get("duration_seconds", 0)
-                    is_ready = active and since is not None and (duration <= 0 or (now - since).total_seconds() > duration)
+                    is_ready = active and since is not None and (now - since).total_seconds() >= duration
                     self.db.rule_state.update_one({"_id": name}, {"$set": {
                         "active": active, "ready": is_ready, "violation_since": since,
                         "last_checked_at": now, "last_value": reading}}, upsert=True)
@@ -790,7 +799,9 @@ class Twin:
                             "desired_command": "open", "last_rule_id": state.get("pulse_rule_id")}}, upsert=True)
                         return
                     result = self._reconcile_locked("feeder", "close", None, now)
-                    if result["outcome"] in ("accepted_by_orion", "observed_desired_state"):
+                    # Só encerrar o pulso após observar CLOSED fresco; HTTP 204
+                    # significa pedido aceito, e ainda pode haver comporta aberta.
+                    if result.get("confirmed"):
                         self.db.actuator_state.update_one({"_id": "feeder"},
                             {"$unset": {"pulse_until": "", "pulse_rule_id": ""}}, upsert=True)
                     return

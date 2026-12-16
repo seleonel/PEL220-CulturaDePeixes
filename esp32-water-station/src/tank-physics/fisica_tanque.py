@@ -7,6 +7,7 @@ para efeitos executados e aceita um evento de ração após execução.
 from __future__ import annotations
 
 import json
+import hmac
 import logging
 import math
 import os
@@ -18,7 +19,7 @@ from urllib.request import urlopen, Request
 from urllib.parse import quote
 
 LOG = logging.getLogger("tank-physics")
-PORT = int(os.getenv("PORT", "8080"))
+PORT = int(os.getenv("PORT", "8081"))
 TICK_SECONDS = float(os.getenv("PHYSICS_TICK_SECONDS", "1"))
 TIME_SCALE = float(os.getenv("PHYSICS_TIME_SCALE", "1"))
 STATUS_TIMEOUT = float(os.getenv("STATUS_TIMEOUT", "1.5"))
@@ -26,6 +27,10 @@ AERATOR_URL = os.getenv("AERATOR_STATUS_URL", "http://aerator-controller:5001/st
 PUMP_URL = os.getenv("PUMP_STATUS_URL", "http://water-pump-controller:5002/status")
 FEEDER_URL = os.getenv("FEEDER_STATUS_URL", "http://feeder-controller:5003/status")
 FEED_TOKEN = os.getenv("PHYSICS_FEED_TOKEN", "")
+# Teste opt-in: não altera a telemetria diretamente; altera a origem física.
+# Sem token configurado, a rota de teste fica desativada.
+TEST_TOKEN = os.getenv("PHYSICS_TEST_TOKEN", "")
+TEST_MAX_SECONDS = int(os.getenv("PHYSICS_TEST_MAX_SECONDS", "1800"))
 MAX_STATUS_AGE = float(os.getenv("MAX_STATUS_AGE_SECONDS", "12"))
 # Todas as taxas são pedagógicas, não calibradas para um cultivo real.
 # Para água doce, 0,5 PSU também é plausível; o valor inicial é um cenário configurável.
@@ -69,6 +74,67 @@ class MundoFisico:
         self.last_feed = None
         self.feed_events = set()
         self.last_tick = time.monotonic()
+        self.oxygen_test = None
+        self.extra_tests = {}
+
+    def set_oxygen_test(self, value, duration_seconds):
+        """Força OD físico temporariamente para teste de regras de longa duração.
+
+        Ao expirar, a simulação natural retoma A PARTIR do OD injetado.
+        A decisão do Twin e a execução de relés não são falsificadas.
+        """
+        if (type(value) not in (float, int) or not math.isfinite(value)
+                or not 0 <= value <= 20):
+            raise ValueError("value deve ser OD numérico de 0 a 20 mg/L")
+        if (type(duration_seconds) is not int or
+                not 60 <= duration_seconds <= TEST_MAX_SECONDS):
+            raise ValueError(f"durationSeconds deve ser inteiro entre 60 e {TEST_MAX_SECONDS}")
+        with self.lock:
+            expiry = time.monotonic() + duration_seconds
+            self.oxygen_test = {"value": float(value), "expires": expiry}
+            self.oxygenLevel = float(value)
+            return {"value": float(value), "durationSeconds": duration_seconds}
+
+    def clear_oxygen_test(self):
+        with self.lock:
+            self.oxygen_test = None
+
+    TEST_METRICS = {
+        "temperature": ("waterTemperature", 5.0, 40.0),
+        "salinity": ("salinityLevel", 0.0, 35.0),
+        "ph": ("phLevel", 5.0, 10.0),
+    }
+
+    def set_physical_test(self, metric, value, duration_seconds):
+        if metric not in self.TEST_METRICS:
+            raise ValueError("Grandeza de teste desconhecida")
+        attr, low, high = self.TEST_METRICS[metric]
+        if type(value) not in (float, int) or not math.isfinite(value) or not low <= value <= high:
+            raise ValueError(f"value deve estar entre {low} e {high}")
+        if type(duration_seconds) is not int or not 60 <= duration_seconds <= TEST_MAX_SECONDS:
+            raise ValueError(f"durationSeconds deve ser inteiro entre 60 e {TEST_MAX_SECONDS}")
+        with self.lock:
+            self.extra_tests[metric] = {"value": float(value),
+                                        "expires": time.monotonic() + duration_seconds}
+            setattr(self, attr, float(value))
+        return {"value": float(value), "durationSeconds": duration_seconds}
+
+    def clear_physical_test(self, metric):
+        if metric not in self.TEST_METRICS:
+            raise ValueError("Grandeza de teste desconhecida")
+        with self.lock:
+            self.extra_tests.pop(metric, None)
+
+    def active_extra_tests(self):
+        now = time.monotonic()
+        result = {}
+        for metric, (attr, _, _) in self.TEST_METRICS.items():
+            test = self.extra_tests.get(metric)
+            remaining = max(0.0, test["expires"] - now) if test else 0.0
+            result[metric] = ({"active": True, "value": test["value"],
+                               "remainingSeconds": round(remaining, 1)}
+                              if remaining > 0 else {"active": False})
+        return result
 
     def feed(self, event):
         if not isinstance(event, dict) or event.get("eventType") != "feed_dispensed_simulated":
@@ -162,12 +228,29 @@ class MundoFisico:
                    + exchange * (7.2 - old_ph))
         self.waterTemperature = new_t
         self.oxygenLevel = clamp(old_o2 + oxygen_rate * hours, 0.0, 20.0)
+        if self.oxygen_test is not None:
+            if time.monotonic() < self.oxygen_test["expires"]:
+                self.oxygenLevel = self.oxygen_test["value"]
+            else:
+                self.oxygen_test = None
         self.phLevel = clamp(old_ph + ph_rate * hours, 5.0, 10.0)
         self.salinityLevel = new_sal
+        # Apply temporary test conditions to the shared physical state, not sensor telemetry.
+        # Expired tests release control and natural dynamics continue from the injected value.
+        now = time.monotonic()
+        for metric, (attr, _, _) in self.TEST_METRICS.items():
+            test = self.extra_tests.get(metric)
+            if test is not None:
+                if now < test["expires"]:
+                    setattr(self, attr, test["value"])
+                else:
+                    del self.extra_tests[metric]
         self.organic_load = clamp(self.organic_load * math.exp(-dt / (6 * 3600)), 0.0, 3.0)
 
     def snapshot(self):
         with self.lock:
+            test = self.oxygen_test
+            remaining = max(0, test["expires"] - time.monotonic()) if test else 0
             return {
                 "tankId": "T001", "timeSimulatedSeconds": round(self.t_s, 2),
                 "dateObserved": datetime.now(timezone.utc).isoformat(),
@@ -184,6 +267,10 @@ class MundoFisico:
                 "actuatorsStatusAgeSeconds": (round(time.monotonic() - self.actuators_updated, 1)
                                                 if self.actuators_updated is not None else None),
                 "lastFeed": self.last_feed,
+                "physicalTests": self.active_extra_tests(),
+                "oxygenTest": ({"active": remaining > 0, "value": test["value"],
+                                "remainingSeconds": round(remaining, 1)} if remaining > 0
+                               else {"active": False}),
             }
 
 
@@ -197,20 +284,22 @@ def get_status(url):
 
 def atualizar_atuadores(mundo):
     # Só usar estados executados/observados, jamais comando desejado no Orion.
+    observed = {}
     good = True
     for name, url in (("aerator", AERATOR_URL), ("pump", PUMP_URL)):
         try:
-            active = get_status(url)
+            observed[name] = get_status(url)
         except (OSError, ValueError) as exc:
             LOG.warning("Sem /status válido de %s, efeito desativado: %s", name, exc)
-            active = False
+            observed[name] = False
             good = False
-        with mundo.lock:
-            setattr(mundo, name, active)
-    # Não marcar consulta parcial como 100% fresca.
+    # Atualização atômica: a física nunca calcula um passo com um atuador novo
+    # e outro de uma consulta anterior. A falha de um controlador não torna
+    # o estado do outro inválido.
     with mundo.lock:
-        if good:
-            mundo.actuators_updated = time.monotonic()
+        mundo.aerator = observed["aerator"]
+        mundo.pump = observed["pump"]
+        mundo.actuators_updated = time.monotonic() if good else None
     # O feeder registra um evento por dose entregue; polling é somente leitura.
     # Evita obrigar o serviço de execução a emitir um segundo comando.
     try:
@@ -253,11 +342,41 @@ def server(mundo):
             return self.write(404, {"error": "not_found"})
 
         def do_POST(self):
+            # Lab-only overrides of the physical tank. Auth applies to all test routes.
+            parts = self.path.strip("/").split("/")
+            if len(parts) in (2, 3) and parts[0] == "test" and parts[1] in (
+                    "oxygen", "temperature", "salinity", "ph") and (
+                    len(parts) == 2 or parts[2] == "clear"):
+                metric = parts[1]
+                is_clear = len(parts) == 3
+                if not TEST_TOKEN:
+                    return self.write(503, {"error": "PHYSICS_TEST_TOKEN nao configurado"})
+                if not hmac.compare_digest(self.headers.get("X-Physics-Test-Token", ""), TEST_TOKEN):
+                    return self.write(401, {"error": "unauthorized"})
+                if is_clear:
+                    if metric == "oxygen":
+                        mundo.clear_oxygen_test()
+                    else:
+                        mundo.clear_physical_test(metric)
+                    return self.write(200, {"ok": True, metric + "Test": {"active": False}})
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= 1024:
+                        raise ValueError("corpo JSON invalido")
+                    payload = json.loads(self.rfile.read(size))
+                    if not isinstance(payload, dict) or set(payload) != {"value", "durationSeconds"}:
+                        raise ValueError("use somente value e durationSeconds")
+                    if metric == "oxygen":
+                        applied = mundo.set_oxygen_test(payload["value"], payload["durationSeconds"])
+                    else:
+                        applied = mundo.set_physical_test(metric, payload["value"], payload["durationSeconds"])
+                    return self.write(200, {"ok": True, metric + "Test": {"active": True, **applied}})
+                except (TypeError, ValueError, UnicodeDecodeError, OverflowError):
+                    return self.write(422, {"error": "invalid_" + metric + "_test"})
             if self.path != "/events/feed":
                 return self.write(404, {"error": "not_found"})
             if not FEED_TOKEN:
                 return self.write(503, {"error": "PHYSICS_FEED_TOKEN obrigatório"})
-            import hmac
             if not hmac.compare_digest(self.headers.get("X-Physics-Token", ""), FEED_TOKEN):
                 return self.write(401, {"error": "unauthorized"})
             try:

@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+import threading
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit, urlunsplit
@@ -28,7 +29,11 @@ MQTT_HOST = os.getenv("MQTT_HOST", "mosquitto")
 MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
 MQTT_KEEPALIVE = int(os.getenv("MQTT_KEEPALIVE", "60"))
 HTTP_TIMEOUT = float(os.getenv("HTTP_TIMEOUT", "5"))
-CONTROL_TOKEN = os.getenv("CONTROL_TOKEN", "")
+# Atualiza a telemetria observada mesmo quando não há comandos; sem isso,
+# o Twin deixa de confirmar ON/OFF assim que a última medição envelhece.
+OBSERVATION_INTERVAL_SECONDS = float(os.getenv("OBSERVATION_INTERVAL_SECONDS", "15"))
+# Controladores mais antigos usam EXECUTE_TOKEN para /execute.
+CONTROL_TOKEN = os.getenv("EXECUTE_TOKEN") or os.getenv("CONTROL_TOKEN", "")
 
 
 # Preserva os comandos existentes, incluindo off e closed.
@@ -79,8 +84,11 @@ def http_json(method, url, body=None):
         return result
 
 
-def parse_command(payload, allowed):
-    """Aceita protocolo JSON IoT Agent e variantes texto usadas pelo MQTT."""
+def parse_command(payload, allowed, device_id=None):
+    """Lê comandos FIWARE: JSON, on|valor e deviceId@on|valor.
+
+    Verifica o destinatário no envelope para não executar em outro dispositivo.
+    """
     text = payload.decode("utf-8", "replace").strip()
     try:
         value = json.loads(text)
@@ -97,8 +105,12 @@ def parse_command(payload, allowed):
         return None, None
 
     if isinstance(value, str):
-        # O IoT Agent pode enviar "on", "on|<valor>" ou "on=<valor>".
-        match = re.match(r"^([a-zA-Z]+)(?:[|=](.*))?$", value)
+        # IoT Agent JSON/MQTT pode mandar 'aerator001@on|' no tópico /.../cmd.
+        if "@" in value:
+            address, value = value.split("@", 1)
+            if not device_id or address != device_id:
+                return None, None
+        match = re.fullmatch(r"([a-zA-Z]+)(?:[|=](.*))?", value, flags=re.DOTALL)
         if match and match.group(1).lower() in allowed:
             return match.group(1).lower(), match.group(2) or ""
     return None, None
@@ -179,14 +191,32 @@ def process_command(client, device_id, device, command, value):
             "source": "motor-commander",
         })
         # HTTP 200 sozinho nao comprova a execucao; exigir sucesso explicito.
-        if response.get("ok") is not True and response.get("success") is not True:
+        if ((response.get("ok") is not True and response.get("success") is not True)
+                or response.get("executed") is False):
             raise ValueError(f"Controlador recusou comando: {response}")
         result = "OK - command executed"
     except (OSError, ValueError) as error:
         LOG.error("Actuator %s failed: %s", device["name"], error)
         result = "ERROR - actuator unavailable"
 
-    # Preserva a confirmacao de comando ja usada pelo IoT Agent e Orion.
+    # O IoT Agent pode interpretar cmdexe como conclusão do comando. Só
+    # publicar OK depois de ler o estado físico; para alimentador o evento
+    # pontual de dosagem também é evidência, mas não equivale a OPEN.
+    state = None
+    if result == "OK - command executed":
+        try:
+            current = http_json("GET", status_url(device["execute"]))
+            state = observed_state(device, current, previous)
+            expected = ("ON" if command == "on" else "OFF" if command == "off" else
+                        "OPEN" if command == "open" else "CLOSED")
+            if state != expected and not (device["kind"] == "feeder" and
+                                          command == "open" and state == "FEED_DISPENSED"):
+                raise ValueError(f"estado observado {state} diverge de {expected}")
+        except (OSError, ValueError) as error:
+            LOG.warning("Execução ainda não confirmada de %s/%s: %s", device_id, command, error)
+            result = "ERROR - state not confirmed"
+
+    # Publicar cmdexe apenas depois da confirmação observada.
     acked = publish(client, command_topic, {command: result})
     LOG.info("Command %s/%s => %s; published %s (queued=%s)",
              device_id, command, result, command_topic, acked)
@@ -194,15 +224,30 @@ def process_command(client, device_id, device, command, value):
     if result != "OK - command executed":
         return
 
-    try:
-        current = http_json("GET", status_url(device["execute"]))
-        state = observed_state(device, current, previous)
-    except (OSError, ValueError) as error:
-        LOG.warning("Sem estado observado para %s apos %s: %s", device_id, command, error)
-        return  # Nao inventar estado com base no comando nem publicar telemetria falsa.
-
     if publish(client, attrs_topic, {"s": state}):
         LOG.info("Observed state %s=%s; published %s", device_id, state, attrs_topic)
+
+
+def publish_observations(client):
+    """Publica apenas estados efetivamente lidos do controlador.
+
+    Um status indisponível ou ambíguo NÃO deve virar OFF/CLOSED inventado.
+    Para o feeder, só publica estados explícitos (não reinterpreta lastFeed
+    antigo como confirmação da posição da comporta).
+    """
+    for device_id, device in ACTUATORS.items():
+        try:
+            current = http_json("GET", status_url(device["execute"]))
+            state = observed_state(device, current)
+            publish(client, f"/json/{APIKEY}/{device_id}/attrs", {"s": state})
+        except (OSError, ValueError) as exc:
+            LOG.warning("Sem observação periódica válida de %s: %s", device_id, exc)
+
+
+def observation_loop(client, stop):
+    while not stop.wait(OBSERVATION_INTERVAL_SECONDS):
+        if client.is_connected():
+            publish_observations(client)
 
 
 def on_connect(client, userdata, flags, rc, properties=None):
@@ -227,7 +272,7 @@ def on_message(client, userdata, msg):
         device = ACTUATORS.get(device_id)
         if not device:
             return
-        command, value = parse_command(msg.payload, device["commands"])
+        command, value = parse_command(msg.payload, device["commands"], device_id)
         if not command:
             LOG.warning("Unknown command for %s: %r", device_id, msg.payload[:200])
             return
@@ -237,6 +282,8 @@ def on_message(client, userdata, msg):
 
 
 def main():
+    if OBSERVATION_INTERVAL_SECONDS <= 0:
+        raise ValueError("OBSERVATION_INTERVAL_SECONDS deve ser positivo")
     # Compatibilidade entre paho-mqtt 1.x e 2.x.
     if hasattr(mqtt, "CallbackAPIVersion"):
         client = mqtt.Client(
@@ -248,7 +295,15 @@ def main():
     client.on_connect = on_connect
     client.on_message = on_message
     client.connect(MQTT_HOST, MQTT_PORT, keepalive=MQTT_KEEPALIVE)
-    client.loop_forever(retry_first_connection=True)
+    stop = threading.Event()
+    observer = threading.Thread(target=observation_loop, args=(client, stop), daemon=True,
+                                name="actuator-observations")
+    observer.start()
+    try:
+        client.loop_forever(retry_first_connection=True)
+    finally:
+        stop.set()
+        observer.join(timeout=3)
 
 
 if __name__ == "__main__":

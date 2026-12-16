@@ -112,6 +112,9 @@ services:
       dockerfile: tank-physics/Dockerfile
     environment:
       PORT: "8081"
+      # Somente o ambiente de desenvolvimento; NÃO commitar o segredo no Git.
+      PHYSICS_TEST_TOKEN: ${PHYSICS_TEST_TOKEN:?Configure PHYSICS_TEST_TOKEN in .env}
+      PHYSICS_TEST_MAX_SECONDS: "1800"
       PHYSICS_TIME_SCALE: "1"
       PHYSICS_TICK_SECONDS: "1"
       AERATOR_STATUS_URL: http://aerator-controller:5001/status
@@ -212,7 +215,7 @@ services:
   water-pump-controller:
     build:
       context: ./actuators/waterPump
-      dockerfile: Dockerfile.waterPump
+      dockerfile: Dockerfile.wp
     environment:
       ORION: http://orion:1026
       SERVICE: piscicultura
@@ -268,6 +271,9 @@ services:
       AERATOR_URL: http://aerator-controller:5001/execute
       PUMP_URL: http://water-pump-controller:5002/execute
       FEEDER_URL: http://feeder-controller:5003/execute
+      # Os controladores exigem X-Control-Token; sem ele /execute pode retornar 401.
+      EXECUTE_TOKEN: ${CONTROL_TOKEN:?Configure CONTROL_TOKEN in .env}
+      OBSERVATION_INTERVAL_SECONDS: "15"
     depends_on:
     - mosquitto
     - aerator-controller
@@ -359,7 +365,7 @@ services:
     restart: 'no'
   digital-twin:
     build:
-      context: .
+      context: ./digital-twin
       dockerfile: Dockerfile.digital-twin
     ports:
     - "8010:8010"
@@ -377,6 +383,7 @@ services:
       MAX_GAP_SECONDS: "60"
       RETRY_SECONDS: "60"
       SENSOR_MAX_AGE_SECONDS: "90"
+      ACTUATOR_MAX_AGE_SECONDS: "90"
       MAX_MANUAL_SECONDS: "86400"
       CONTROL_TOKEN: ${CONTROL_TOKEN:?Configure CONTROL_TOKEN in .env}
     healthcheck:
