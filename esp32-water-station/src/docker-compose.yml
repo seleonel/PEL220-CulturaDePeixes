@@ -7,31 +7,14 @@ x-sensor-common: &sensor-common
     TANK_ID: T001
     SEND_INTERVAL: "5"
     SEND_TIMEOUT: "3"
+    PHYSICS_URL: http://tank-physics:8081/estado
+    PHYSICS_TIMEOUT: "3"
 
   depends_on:
     esp32-sensors:
       condition: service_started
       
 services:
-  tank-physics:
-    build:
-      context: .
-      dockerfile: tank-physics/Dockerfile
-    environment:
-      PORT: "8080"
-      PHYSICS_TIME_SCALE: "1"
-      PHYSICS_TICK_SECONDS: "1"
-      AERATOR_STATUS_URL: http://aerator-controller:5001/status
-      PUMP_STATUS_URL: http://water-pump-controller:5002/status
-      FEEDER_STATUS_URL: http://feeder-controller:5003/status
-    ports:
-      - "127.0.0.1:8081:8080"
-    healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8080/health', timeout=3)"]
-      interval: 5s
-      timeout: 4s
-      retries: 6
-    restart: unless-stopped
   mongo-db:
     image: mongo:6.0
     volumes:
@@ -123,6 +106,25 @@ services:
       provisioner:
         condition: service_completed_successfully
     restart: unless-stopped
+  tank-physics:
+    build:
+      context: .
+      dockerfile: tank-physics/Dockerfile
+    environment:
+      PORT: "8081"
+      PHYSICS_TIME_SCALE: "1"
+      PHYSICS_TICK_SECONDS: "1"
+      AERATOR_STATUS_URL: http://aerator-controller:5001/status
+      PUMP_STATUS_URL: http://water-pump-controller:5002/status
+      FEEDER_STATUS_URL: http://feeder-controller:5003/status
+    ports:
+      - "127.0.0.1:8081:8081"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8081/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 6
+    restart: unless-stopped
   temperature-sensor:
     <<: *sensor-common
     build:
@@ -138,6 +140,8 @@ services:
     depends_on:
       esp32-sensors:
         condition: service_started
+      tank-physics:
+        condition: service_healthy
     restart: unless-stopped
   oxygen-sensor:
     <<: *sensor-common
@@ -152,6 +156,8 @@ services:
     depends_on:
       esp32-sensors:
         condition: service_started
+      tank-physics:
+        condition: service_healthy
     restart: unless-stopped
   ph-sensor:
     <<: *sensor-common
@@ -166,6 +172,8 @@ services:
     depends_on:
       esp32-sensors:
         condition: service_started
+      tank-physics:
+        condition: service_healthy
     restart: unless-stopped
   salinity-sensor:
     <<: *sensor-common
@@ -180,6 +188,8 @@ services:
     depends_on:
       esp32-sensors:
         condition: service_started
+      tank-physics:
+        condition: service_healthy
     restart: unless-stopped
   aerator-controller:
     build:
@@ -202,7 +212,7 @@ services:
   water-pump-controller:
     build:
       context: ./actuators/waterPump
-      dockerfile: Dockerfile.wp
+      dockerfile: Dockerfile.waterPump
     environment:
       ORION: http://orion:1026
       SERVICE: piscicultura
@@ -349,7 +359,7 @@ services:
     restart: 'no'
   digital-twin:
     build:
-      context: ./digital-twin
+      context: .
       dockerfile: Dockerfile.digital-twin
     ports:
     - "8010:8010"

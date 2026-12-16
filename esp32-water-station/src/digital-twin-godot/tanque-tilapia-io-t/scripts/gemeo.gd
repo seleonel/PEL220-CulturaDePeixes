@@ -62,6 +62,7 @@ func _ao_contexto(codigo: int, dados) -> void:
  # O /status controla apenas override, NUNCA o estado observado.
  var vistos := {}
  var acts = dados.get("actuators", {})
+
  if acts is Dictionary:
   for id in Catalogo.ATUADORES_IDS:
    var chave := Catalogo.chave_atuador(id)
@@ -69,6 +70,7 @@ func _ao_contexto(codigo: int, dados) -> void:
    if item is Dictionary and not item.is_empty():
     _registrar_entidade(id, item, true)
     vistos[id] = true
+    
  elif acts is Array:
   for item in acts:
    if item is Dictionary:

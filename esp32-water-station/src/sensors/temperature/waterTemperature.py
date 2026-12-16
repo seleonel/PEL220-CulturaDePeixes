@@ -2,54 +2,34 @@ import math
 import os
 import sys
 import time
-import threading
-import urllib.error
-import urllib.request
-from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Optional
 from pathlib import Path
+import threading
+from contextlib import asynccontextmanager
 
-# Usa o provedor compartilhado quando disponivel; fallback autonomo no Docker.
-try:
-    from shared.provedor_dados_climaticos import buscar_clima
-except ImportError:
-    import json
-    import random
-    import urllib.request
-
-    def buscar_clima():
-        if os.getenv("MODO", "api") != "simulado":
-            try:
-                lat = os.getenv("LATITUDE", "-23.7245")
-                lon = os.getenv("LONGITUDE", "-46.5793")
-                url = ("https://api.open-meteo.com/v1/forecast"
-                       f"?latitude={lat}&longitude={lon}"
-                       "&current=temperature_2m,relative_humidity_2m,wind_speed_10m&timezone=UTC")
-                with urllib.request.urlopen(url, timeout=5) as response:
-                    current = json.load(response)["current"]
-                return {
-                    "temperature": current["temperature_2m"],
-                    "relativeHumidity": current["relative_humidity_2m"] / 100,
-                    "windSpeed": current["wind_speed_10m"] / 3.6,
-                    "dateObserved": current["time"] + ":00Z",
-                    "source": "open-meteo",
-                }
-            except Exception as error:
-                print("[temperature] Clima indisponivel:", error, flush=True)
-        return {
-            "temperature": round(random.uniform(16, 30), 1),
-            "relativeHumidity": round(random.uniform(0.4, 0.9), 2),
-            "windSpeed": round(random.uniform(0, 6), 1),
-            "dateObserved": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "source": "simulado",
-        }
+from shared.provedor_dados_climaticos import buscar_clima
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 import uvicorn
+
+from shared.sensor_fisico import SensorFisico
+physical_sensor = SensorFisico("temperature")
+_stop_physical = threading.Event()
+
+@asynccontextmanager
+async def lifespan(app):
+    _stop_physical.clear()
+    worker = threading.Thread(target=physical_sensor.run, args=(_stop_physical,), daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        _stop_physical.set()
+        worker.join(timeout=4)
 
 load_dotenv()
 
@@ -148,7 +128,6 @@ class SimuladorTemperaturaTanque:
         return round(self.temperatura_agua, 2)
 
 
-_sensor_lock = threading.Lock()
 simulador = SimuladorTemperaturaTanque(
     volume_m3=50.0,
     temperatura_inicial=26.0,
@@ -158,29 +137,11 @@ simulador = SimuladorTemperaturaTanque(
 
 
 def obter_estado_tanque() -> dict[str, Any]:
-    """Atualiza a simulação do tanque usando o clima atual e devolve os dados."""
-    global _ultima_atualizacao_tanque
-    clima = clima_atual()
-    temp_ar = float(clima["temperature"])
-    umidade_pct = float(clima["relativeHumidity"]) * 100.0
-
-    # Evita aplicar o passo de inércia várias vezes no mesmo segundo
-    agora = time.time()
-    if agora - _ultima_atualizacao_tanque >= 1.0:
-        temp_agua = simulador.atualizar(temp_ar, umidade_pct)
-        _ultima_atualizacao_tanque = agora
-    else:
-        temp_agua = round(simulador.temperatura_agua, 2)
-
-    return {
-        "tankId": "urn:ngsi-ld:FishTank:Tilapia50m3",
-        "volumeM3": simulador.volume_m3,
-        "waterTemperature": temp_agua,
-        "airTemperatureUsed": temp_ar,
-        "relativeHumidityUsedPct": round(umidade_pct, 1),
-        "weatherSource": clima["source"],
-        "dateObserved": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    }
+    """Água é medida da referência física compartilhada, com viés de sensor."""
+    r = physical_sensor.read()
+    return {"tankId": "T001", "waterTemperature": r["value"],
+            "waterTemperaturePhysical": r["physicalValue"],
+            "difference": r["difference"], "dateObserved": r["observedAt"]}
 
 
 # ---------------------------------------------------------------------------
@@ -218,55 +179,6 @@ def responder_consulta(consulta: ConsultaNGSI) -> list[dict[str, Any]]:
                 }
         resposta.append(e)
     return resposta
-
-
-# ---------------------------------------------------------------------------
-# Publicacao continua: sensor -> gateway ESP32 (HTTP POST)
-# ---------------------------------------------------------------------------
-ESP32_URL = os.getenv("ESP32_URL", "http://esp32-waterstation:8080/telemetry")
-SENSOR_ID = os.getenv("SENSOR_ID", "temperature001")
-TANK_ID = os.getenv("TANK_ID", "T001")
-SEND_INTERVAL = max(1.0, float(os.getenv("SEND_INTERVAL", "5")))
-SEND_TIMEOUT = float(os.getenv("SEND_TIMEOUT", "3"))
-_stop_sender = threading.Event()
-
-
-def enviar_medicao_continuamente():
-    while not _stop_sender.is_set():
-        try:
-            estado = obter_estado_tanque()
-            payload = {
-                "sensor": "temperature",
-                "sensorId": SENSOR_ID,
-                "tankId": TANK_ID,
-                "value": estado["waterTemperature"],
-            }
-            request = urllib.request.Request(
-                ESP32_URL,
-                data=__import__("json").dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(request, timeout=SEND_TIMEOUT) as response:
-                if response.status != 202:
-                    log("ESP32 respondeu com status", response.status)
-                else:
-                    log("Enviado para ESP32:", payload)
-        except (OSError, urllib.error.URLError, ValueError) as error:
-            log("Falha no envio para ESP32; nova tentativa no proximo ciclo:", error)
-        _stop_sender.wait(SEND_INTERVAL)
-
-
-@asynccontextmanager
-async def lifespan(app):
-    _stop_sender.clear()
-    worker = threading.Thread(target=enviar_medicao_continuamente, daemon=True)
-    worker.start()
-    try:
-        yield
-    finally:
-        _stop_sender.set()
-        worker.join(timeout=SEND_TIMEOUT + 1)
 
 
 # ---------------------------------------------------------------------------

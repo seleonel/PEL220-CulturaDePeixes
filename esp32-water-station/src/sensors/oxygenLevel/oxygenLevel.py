@@ -1,9 +1,4 @@
 import json
-import os
-import threading
-import urllib.request
-import urllib.error
-from contextlib import asynccontextmanager
 import math
 import random
 import sys
@@ -11,19 +6,17 @@ from dataclasses import dataclass
 from typing import Optional
 from datetime import datetime
 from pathlib import Path
+import threading
+from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 # Support both relative imports (uvicorn) and direct script execution
-try:
-    from ..shared.tanqueConfig import TanqueConfig
-    from ..shared.provedor_dados_climaticos import buscar_clima
-except ImportError:
-    # Fallback para execução direta do script
-    sys.path.insert(0, str(Path(__file__).parent.parent))
-    from shared.tanqueConfig import TanqueConfig
-    from shared.provedor_dados_climaticos import buscar_clima
+from shared.tanqueConfig import TanqueConfig
+from shared.provedor_dados_climaticos import buscar_clima
+from shared.sensor_fisico import SensorFisico
+physical_sensor = SensorFisico("oxygen")
 
 load_dotenv()
 
@@ -209,70 +202,28 @@ class SimuladorSensorOD:
         }
 
 
-# O estado do sensor e compartilhado entre endpoints e emissor periodico.
-_step_lock = threading.RLock()
-_original_step = SimuladorSensorOD.step
-
-def _synchronized_step(self, *args, **kwargs):
-    with _step_lock:
-        return _original_step(self, *args, **kwargs)
-
-SimuladorSensorOD.step = _synchronized_step
-
-ESP32_URL = os.getenv("ESP32_URL", "http://esp32-waterstation:8080/telemetry")
-SENSOR_ID = os.getenv("SENSOR_ID", "oxygen001")
-TANK_ID = os.getenv("TANK_ID", "T001")
-SEND_INTERVAL = max(1.0, float(os.getenv("SEND_INTERVAL", "5")))
-SEND_TIMEOUT = float(os.getenv("SEND_TIMEOUT", "3"))
-_stop_sender = threading.Event()
-
-
-def enviar_medicoes():
-    while not _stop_sender.is_set():
-        try:
-            # Reutiliza o endpoint original e sua logica de calculo.
-            # Cada leitura normal avança 5 s de tempo simulado.
-            leitura = get_oxygen_level()
-            payload = {
-                "sensor": "oxygen",
-                "sensorId": SENSOR_ID,
-                "tankId": TANK_ID,
-                "value": leitura.od_sensor_mg_l,
-            }
-            request = urllib.request.Request(
-                ESP32_URL,
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(request, timeout=SEND_TIMEOUT) as response:
-                print("[oxygen] ESP32 HTTP", response.status, payload, flush=True)
-        except Exception as error:
-            print("[oxygen] Falha na leitura ou envio; tentando novamente:", error, flush=True)
-        _stop_sender.wait(SEND_INTERVAL)
-
-
-@asynccontextmanager
-async def lifespan(app):
-    _stop_sender.clear()
-    worker = threading.Thread(target=enviar_medicoes, daemon=True)
-    worker.start()
-    try:
-        yield
-    finally:
-        _stop_sender.set()
-        worker.join(timeout=SEND_TIMEOUT + 1)
-
-
 # ============================================================================
 # FastAPI Application e Endpoints
 # ============================================================================
+
+_stop_physical = threading.Event()
+
+@asynccontextmanager
+async def lifespan(app):
+    _stop_physical.clear()
+    thread = threading.Thread(target=physical_sensor.run, args=(_stop_physical,), daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        _stop_physical.set()
+        thread.join(timeout=4)
 
 app = FastAPI(
     title="Water Station - Oxygen Level Sensor",
     description="API para monitoramento de oxigênio dissolvido em tanques de aquicultura",
     version="1.0.0",
-    lifespan=lifespan,
+    lifespan=lifespan
 )
 
 # Instância global do sensor (pode ser gerenciada melhor com dependency injection)
@@ -299,108 +250,22 @@ def health_check():
 
 
 @app.get("/oxygen-level", response_model=OxygenLevelResponse, tags=["Sensors"])
-def get_oxygen_level(
-    hora_dia: Optional[float] = None,
-    temp_c: Optional[float] = None,
-    biomassa_kg: float = 800.0,
-    peso_medio_peixe_g: float = 350.0,
-    aerador_ligado: bool = False,
-    nivel_algas: float = 0.6,
-    carga_organica: float = 0.4,
-    horas_desde_alimentacao: float = 6.0,
-    vazao_renovacao_m3_h: float = 0.0,
-    od_agua_entrada_mg_l: float = 7.0,
-    vento_m_s: Optional[float] = None,
-    cobertura_nuvens: Optional[float] = None,
-):
-    """
-    Retorna o nível de oxigênio dissolvido (OD) em tempo real.
-    
-    Se temperatura ou hora não forem fornecidas, busca dados climáticos em tempo real.
-    
-    **Parâmetros:**
-    - `hora_dia`: Hora do dia (0-24) - usa hora atual se não fornecido
-    - `temp_c`: Temperatura da água em °C - usa clima real se não fornecido
-    - `biomassa_kg`: Biomassa total de peixes em kg (default: 800)
-    - `peso_medio_peixe_g`: Peso médio dos peixes em gramas (default: 350)
-    - `aerador_ligado`: Se o aerador está ligado (true/false)
-    - `nivel_algas`: Nível de algas (0.0 a 1.0)
-    - `carga_organica`: Carga orgânica no tanque (0.0 a 1.0)
-    - `horas_desde_alimentacao`: Horas desde a última alimentação
-    - `vazao_renovacao_m3_h`: Vazão de renovação de água (m³/h)
-    - `od_agua_entrada_mg_l`: OD da água de entrada (mg/L)
-    - `vento_m_s`: Velocidade do vento (m/s) - usa clima real se não fornecido
-    - `cobertura_nuvens`: Cobertura de nuvens (0.0 a 1.0) - usa clima real se não fornecido
-    
-    **Retorno:**
-    - `od_sensor_mg_l`: Leitura do sensor (mg/L)
-    - `od_real_mg_l`: OD real no tanque (mg/L)
-    - `od_saturacao_mg_l`: OD de saturação (mg/L)
-    - `saturacao_pct`: Percentual de saturação
-    - `balanco_mg_l_h`: Balanço de consumo/produção (mg/L/h)
-    - `timestamp`: Timestamp da leitura
-    - `hora`: Hora simulada
-    """
-    try:
-        # Se temperatura não foi fornecida, busca do clima real
-        if temp_c is None:
-            try:
-                clima = buscar_clima()
-                temp_c = float(clima.get("temperature", 26.0))
-            except Exception:
-                temp_c = 26.0  # Fallback
-        
-        # Se hora não foi fornecida, usa hora atual
-        if hora_dia is None:
-            hora_dia = float(datetime.now().hour)
-        
-        # Se vento não foi fornecido, busca do clima real
-        if vento_m_s is None:
-            try:
-                clima = buscar_clima()
-                # Converter de m/s para valores típicos
-                vento_m_s = float(clima.get("windSpeed", 1.5))
-            except Exception:
-                vento_m_s = 1.5  # Fallback
-        
-        # Se cobertura de nuvens não foi fornecida, estima do clima real
-        if cobertura_nuvens is None:
-            try:
-                clima = buscar_clima()
-                # Estimar cobertura de nuvens da umidade relativa
-                umidade = float(clima.get("relativeHumidity", 0.5))
-                cobertura_nuvens = max(0.0, min(1.0, umidade * 1.2 - 0.2))
-            except Exception:
-                cobertura_nuvens = 0.1  # Fallback
-        
-        sensor = get_sensor()
-        resultado = sensor.step(
-            dt_segundos=5,  # 5 segundos por requisição
-            hora_dia=hora_dia,
-            temp_c=temp_c,
-            biomassa_kg=biomassa_kg,
-            peso_medio_peixe_g=peso_medio_peixe_g,
-            aerador_ligado=aerador_ligado,
-            nivel_algas=nivel_algas,
-            carga_organica=carga_organica,
-            horas_desde_alimentacao=horas_desde_alimentacao,
-            vazao_renovacao_m3_h=vazao_renovacao_m3_h,
-            od_agua_entrada_mg_l=od_agua_entrada_mg_l,
-            vento_m_s=vento_m_s,
-            cobertura_nuvens=cobertura_nuvens,
-        )
-        
-        return OxygenLevelResponse(
-            od_sensor_mg_l=resultado["od_sensor_mg_l"],
-            od_real_mg_l=resultado["od_real_mg_l"],
-            od_saturacao_mg_l=resultado["od_saturacao_mg_l"],
-            saturacao_pct=resultado["saturacao_pct"],
-            balanco_mg_l_h=resultado["balanco_mg_l_h"],
-            timestamp=datetime.now().isoformat(),
-            hora=resultado["hora"],
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erro ao calcular nível de oxigênio: {str(e)}")
+def get_oxygen_level():
+    """Leitura atual do tanque físico compartilhado; nenhuma evolução independente."""
+    r = physical_sensor.read()
+    value, real = r["value"], r["physicalValue"]
+    # Saturação da mesma amostra física. Nunca usar temperatura fixa.
+    if r.get("oxygenSaturationMgL") is not None:
+        saturation = float(r["oxygenSaturationMgL"])
+    else:
+        t = float(r["temperatureC"])
+        sal = float(r["salinityPSU"])
+        saturation = max(2.0, (14.62 - 0.3898*t + 0.006969*t*t
+                               - 0.00005897*t*t*t) * (1 - 0.0055*sal))
+    return OxygenLevelResponse(od_sensor_mg_l=value, od_real_mg_l=real,
+        od_saturacao_mg_l=round(saturation, 2),
+        saturacao_pct=round(100 * value / saturation, 1),
+        balanco_mg_l_h=0.0, timestamp=r["observedAt"], hora=float(datetime.now().hour))
 
 
 @app.post("/oxygen-level", response_model=OxygenLevelResponse, tags=["Sensors"])
@@ -413,7 +278,7 @@ def calculate_oxygen_level_post(request: TanqueSensorRequest):
     try:
         sensor = get_sensor()
         resultado = sensor.step(
-            dt_segundos=5,
+            dt_segundos=3600,
             hora_dia=request.hora_dia,
             temp_c=request.temp_c,
             biomassa_kg=request.biomassa_kg,

@@ -1,9 +1,8 @@
-"""Representação física comparativa do tanque T001.
+"""Tanque T001: estado físico independente dos sensores e do Orion.
 
-ATENÇÃO: este módulo NÃO produz uma verdade física independente. Ele calcula
-uma referência sintética a partir das medições já existentes no Orion, com
-pequenas diferenças controladas. Nenhuma mensagem é enviada aos sensores,
-IoT Agent ou Orion; a arquitetura de aquisição permanece inalterada.
+Simulação educacional, NÃO calibrada para operação real com animais.
+Avança por relógio monotônico real, consulta SOMENTE /status dos controladores
+para efeitos executados e aceita um evento de ração após execução.
 """
 from __future__ import annotations
 
@@ -11,195 +10,287 @@ import json
 import logging
 import math
 import os
-import random
 import threading
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.request import urlopen, Request
 from urllib.parse import quote
 
 LOG = logging.getLogger("tank-physics")
-ORION_URL = os.getenv("ORION_URL", "http://orion:1026").rstrip("/")
-FIWARE_SERVICE = os.getenv("FIWARE_SERVICE", "piscicultura")
-FIWARE_SERVICEPATH = os.getenv("FIWARE_SERVICEPATH", "/tanque01")
-STATION_ID = os.getenv("STATION_ID", "urn:ngsi-ld:WaterStation:WS001")
-STATION_TYPE = os.getenv("STATION_TYPE", "WaterStation")
-POLL_SECONDS = float(os.getenv("POLL_SECONDS", "5"))
-MAX_AGE_SECONDS = float(os.getenv("MAX_AGE_SECONDS", "30"))
-PORT = int(os.getenv("PORT", "8081"))
-SEED = os.getenv("PHYSICS_SEED", "tanque-T001")
-# Sinal positivo = referência física ligeiramente superior à leitura.
-# Salinidade é proporcional: sua unidade não é assumida pelo módulo.
-OFFSETS = {
-    "waterTemperature": (float(os.getenv("OFFSET_TEMPERATURE", "0.20")), "absoluto"),
-    "oxygenLevel": (float(os.getenv("OFFSET_OXYGEN", "-0.12")), "absoluto"),
-    "phLevel": (float(os.getenv("OFFSET_PH", "0.03")), "absoluto"),
-    "salinityLevel": (float(os.getenv("OFFSET_SALINITY_RATIO", "0.01")), "relativo"),
-    "waterLevel": (float(os.getenv("OFFSET_WATER_LEVEL", "0.30")), "absoluto"),
-}
-LIMITES = {"waterTemperature": (-2., 45.), "oxygenLevel": (0., 30.),
-           "phLevel": (0., 14.), "salinityLevel": (0., None),
-           "waterLevel": (0., 100.)}  # waterLevel é opcional; validação percentual se fornecido.
-RELATIVE_FLOOR = float(os.getenv("SALINITY_OFFSET_FLOOR", "0.001"))
-JITTER = float(os.getenv("OFFSET_JITTER", "0.15"))
-if not (POLL_SECONDS > 0 and MAX_AGE_SECONDS > 0 and 0 <= JITTER < 1 and RELATIVE_FLOOR > 0):
-    raise ValueError("POLL_SECONDS, MAX_AGE_SECONDS, JITTER ou RELATIVE_FLOOR inválido")
-if any(not math.isfinite(v) or v == 0 for v, _ in OFFSETS.values()):
-    raise ValueError("Todos os offsets devem ser finitos e diferentes de zero")
+PORT = int(os.getenv("PORT", "8080"))
+TICK_SECONDS = float(os.getenv("PHYSICS_TICK_SECONDS", "1"))
+TIME_SCALE = float(os.getenv("PHYSICS_TIME_SCALE", "1"))
+STATUS_TIMEOUT = float(os.getenv("STATUS_TIMEOUT", "1.5"))
+AERATOR_URL = os.getenv("AERATOR_STATUS_URL", "http://aerator-controller:5001/status")
+PUMP_URL = os.getenv("PUMP_STATUS_URL", "http://water-pump-controller:5002/status")
+FEEDER_URL = os.getenv("FEEDER_STATUS_URL", "http://feeder-controller:5003/status")
+FEED_TOKEN = os.getenv("PHYSICS_FEED_TOKEN", "")
+MAX_STATUS_AGE = float(os.getenv("MAX_STATUS_AGE_SECONDS", "12"))
+# Todas as taxas são pedagógicas, não calibradas para um cultivo real.
+# Para água doce, 0,5 PSU também é plausível; o valor inicial é um cenário configurável.
+INITIAL_SALINITY = float(os.getenv("INITIAL_SALINITY", "3.0"))
+INFLOW_SALINITY = float(os.getenv("INFLOW_SALINITY", "0.6"))
+ION_INPUT_PSU_H = float(os.getenv("ION_INPUT_PSU_H", "0.025"))
+WATER_EXCHANGE_M3_H = float(os.getenv("WATER_EXCHANGE_M3_H", "2.0"))
+AIR_MEAN_C = float(os.getenv("AIR_MEAN_C", "27.0"))
+AIR_AMPLITUDE_C = float(os.getenv("AIR_AMPLITUDE_C", "5.0"))
+TEMP_RELAXATION_H = float(os.getenv("TEMP_RELAXATION_H", "0.24"))
+INITIAL_HOUR = float(os.getenv("INITIAL_HOUR", "12.0"))
+for label, value in (("INITIAL_SALINITY", INITIAL_SALINITY), ("INFLOW_SALINITY", INFLOW_SALINITY),
+                     ("ION_INPUT_PSU_H", ION_INPUT_PSU_H), ("WATER_EXCHANGE_M3_H", WATER_EXCHANGE_M3_H),
+                     ("AIR_MEAN_C", AIR_MEAN_C), ("AIR_AMPLITUDE_C", AIR_AMPLITUDE_C),
+                     ("TEMP_RELAXATION_H", TEMP_RELAXATION_H), ("INITIAL_HOUR", INITIAL_HOUR)):
+    if not math.isfinite(value):
+        raise ValueError(f"{label} deve ser finito")
+if not (0 <= INITIAL_SALINITY <= 35 and 0 <= INFLOW_SALINITY <= 35 and
+        0 <= ION_INPUT_PSU_H <= 1 and 0 <= WATER_EXCHANGE_M3_H <= 50 and
+        0 < TEMP_RELAXATION_H <= 2 and 0 <= AIR_AMPLITUDE_C <= 15 and 0 <= INITIAL_HOUR < 24):
+    raise ValueError("Parâmetros físicos fora dos limites")
 
 
-def numero(valor):
-    """Aceita Orion keyValues ou atributos NGSI-v2, rejeita NaN, bool, texto."""
-    if isinstance(valor, dict):
-        valor = valor.get("value")
-    if type(valor) not in (float, int):
-        return None
-    n = float(valor)
-    return n if math.isfinite(n) else None
-
-
-def consulta_orion():
-    url = f"{ORION_URL}/v2/entities/{quote(STATION_ID, safe='')}?type={quote(STATION_TYPE)}"
-    req = urllib.request.Request(url, headers={
-        "fiware-service": FIWARE_SERVICE,
-        "fiware-servicepath": FIWARE_SERVICEPATH,
-        "Accept": "application/json",
-    })
-    with urllib.request.urlopen(req, timeout=4) as response:
-        entity = json.load(response)
-    if not isinstance(entity, dict) or entity.get("id") != STATION_ID:
-        raise ValueError("Resposta do Orion não corresponde à WaterStation configurada")
-    return entity
-
-
-def limitado(metric, valor):
-    menor, maior = LIMITES[metric]
-    return max(menor, min(maior, valor)) if maior is not None else max(menor, valor)
-
-
-def referencia_fisica(metric: str, sensor: float, rng: random.Random) -> float:
-    """Diferença delimitada por ±JITTER em torno de um offset configurado.
-
-    Mantém diferença não nula mesmo nos limites físicos (ex.: OD=0).
-    A restrição de waterLevel (0..100) assume porcentagem; configure/remova
-    essa métrica se a origem usar outra unidade.
-    """
-    offset, modalidade = OFFSETS[metric]
-    delta = (math.copysign(max(abs(sensor) * abs(offset), RELATIVE_FLOOR), offset)
-             if modalidade == "relativo" else offset)
-    delta *= rng.uniform(1 - JITTER, 1 + JITTER)
-    candidato = limitado(metric, sensor + delta)
-    # Se saturação eliminou a diferença, use o outro sentido, ainda pequeno.
-    if math.isclose(candidato, sensor, rel_tol=0, abs_tol=1e-10):
-        candidato = limitado(metric, sensor - delta)
-    return candidato
+def clamp(v, lo, hi):
+    return max(lo, min(hi, v))
 
 
 class MundoFisico:
-    def __init__(self, seed: str = SEED):
+    def __init__(self):
         self.lock = threading.RLock()
-        self.rng = random.Random(seed)
-        self.last_good_monotonic = None
-        self.last_good_utc = None
-        self.comparacoes = {}
-        self.error = "Sem leitura inicial do Orion"
+        self.t_s = 0.0
+        self.volume_m3 = 50.0
+        self.waterTemperature = float(os.getenv("INITIAL_TEMPERATURE", "28.0"))
+        self.oxygenLevel = float(os.getenv("INITIAL_OXYGEN", "5.8"))
+        self.phLevel = float(os.getenv("INITIAL_PH", "7.3"))
+        self.salinityLevel = INITIAL_SALINITY
+        self.organic_load = 0.25  # carga normalizada por alimentação
+        self.aerator = False
+        self.pump = False
+        self.actuators_updated = None
+        self.last_feed = None
+        self.feed_events = set()
+        self.last_tick = time.monotonic()
 
-    def atualizar(self, entidade: dict):
-        novas = {}
-        for metrica in OFFSETS:
-            sensor = numero(entidade.get(metrica))
-            if sensor is None:
-                continue
-            lo, hi = LIMITES[metrica]
-            # Dados impossíveis são ignorados, não ajustados silenciosamente.
-            if sensor < lo or (hi is not None and sensor > hi):
-                continue
-            with self.lock:
-                fisico = referencia_fisica(metrica, sensor, self.rng)
-            novas[metrica] = {
-                "sensor": sensor,
-                "fisico": round(fisico, 6),
-                "diferenca": round(fisico - sensor, 6),
-                "unidade": {"waterTemperature": "°C", "oxygenLevel": "mg/L", "phLevel": "pH",
-                            "salinityLevel": "mesma unidade do sensor", "waterLevel": "% (se origem for percentual)"}[metrica],
-            }
-        if not novas:
-            raise ValueError("Orion não forneceu atributos numéricos válidos")
+    def feed(self, event):
+        if not isinstance(event, dict) or event.get("eventType") != "feed_dispensed_simulated":
+            raise ValueError("eventType inválido")
+        if event.get("tankId") != "T001" or event.get("source") != "motor-commander":
+            raise ValueError("evento não pertence ao tanque T001")
+        grams = event.get("feedGrams")
+        if type(grams) not in (int, float) or not math.isfinite(grams) or not 0 < grams <= 1000:
+            raise ValueError("feedGrams deve estar entre 0 e 1000")
+        key = (event.get("deviceId"), event.get("timestamp"))
+        if not all(isinstance(x, str) and x for x in key):
+            raise ValueError("deviceId e timestamp obrigatórios")
         with self.lock:
-            self.comparacoes = novas
-            self.last_good_monotonic = time.monotonic()
-            self.last_good_utc = datetime.now(timezone.utc).isoformat()
-            self.error = None
+            if key in self.feed_events:
+                return False
+            self.feed_events.add(key)
+            if len(self.feed_events) > 1024:
+                self.feed_events.clear()
+                self.feed_events.add(key)
+            self.organic_load = clamp(self.organic_load + grams / 1000.0, 0, 3)
+            self.last_feed = {"timestamp": event["timestamp"], "grams": grams}
+            return True
 
-    def erro(self, exc: Exception):
+    def step(self, dt_s: float):
+        """Integrador com passos curtos (até 10 s simulados) para estabilidade."""
+        if dt_s < 0 or not math.isfinite(dt_s):
+            raise ValueError("dt_s inválido")
         with self.lock:
-            self.error = f"{type(exc).__name__}: {str(exc)[:160]}"
+            remaining = dt_s
+            while remaining > 0:
+                dt = min(10.0, remaining)
+                self._step_small(dt)
+                remaining -= dt
 
-    def estado(self):
+    def _step_small(self, dt):
+        """Passo conjunto; todas as grandezas dependem do mesmo estado anterior.
+
+        Temperatura afeta saturação e consumo de O2 e dinâmica do pH;
+        salinidade afeta solubilidade do O2; bomba troca calor, sal e O2;
+        aeração altera O2/pH; alimentação altera DBO, O2, pH e sais.
+        """
+        hours = dt / 3600.0
+        self.t_s += dt
+        hour = (INITIAL_HOUR + self.t_s / 3600.0) % 24
+        daylight = max(0.0, math.sin(math.pi * (hour - 6.0) / 12.0))
+        air = AIR_MEAN_C + AIR_AMPLITUDE_C * math.sin(2 * math.pi * (hour - 9.0) / 24)
+        thermal_target = air + 1.8 * daylight  # ganho solar simplificado
+        old_t = self.waterTemperature
+        old_o2 = self.oxygenLevel
+        old_ph = self.phLevel
+        old_sal = self.salinityLevel
+        old_volume = self.volume_m3
+        exchange = WATER_EXCHANGE_M3_H / old_volume if self.pump else 0.0
+        evap_m3_h = 0.0015 * old_volume * (0.4 + 0.9 * daylight)
+
+        # Evaporação retira água sem retirar sal; bomba reabastece e troca água.
+        # Evita perda permanente de volume após ficar sem bomba.
+        if self.pump:
+            self.volume_m3 = min(50.0, old_volume + (WATER_EXCHANGE_M3_H - evap_m3_h) * hours)
+        else:
+            self.volume_m3 = max(40.0, old_volume - evap_m3_h * hours)
+        salt_concentration = evap_m3_h / old_volume * old_sal
+        salt_exchange = exchange * (INFLOW_SALINITY - old_sal)
+        salt_organic = 0.002 * self.organic_load
+        sal_rate = salt_concentration + salt_exchange + ION_INPUT_PSU_H + salt_organic
+
+        # Recupera tanto durante aquecimento quanto durante resfriamento;
+        # a bomba aproxima a água da temperatura da fonte (26 C).
+        temp_rate = TEMP_RELAXATION_H * (thermal_target - old_t) + exchange * (26.0 - old_t)
+        new_t = clamp(old_t + temp_rate * hours, 5.0, 40.0)
+        new_sal = clamp(old_sal + sal_rate * hours, 0.0, 35.0)
+
+        # Saturação reduz com temperatura e salinidade; função aproximada.
+        sat_fresh = clamp(14.62 - 0.3898 * new_t + 0.006969 * new_t**2
+                          - 0.00005897 * new_t**3, 4.0, 15.0)
+        saturation = max(2.0, sat_fresh * (1.0 - 0.0055 * new_sal))
+        thermal_metabolism = clamp(1.06 ** (new_t - 25.0), 0.35, 3.0)
+        reaeration = 0.12 * (saturation - old_o2)
+        mechanical_aeration = (2.2 * max(0.0, saturation - old_o2) / saturation
+                               if self.aerator else 0.0)
+        photosynthesis = 0.25 * daylight
+        respiration = (0.18 + 0.22 * self.organic_load) * thermal_metabolism
+        oxygen_rate = (reaeration + mechanical_aeration + photosynthesis
+                       + exchange * (7.4 - old_o2) - respiration)
+
+        # Fotossíntese consome CO2 (pH sobe); respiração/decomposição liberam CO2.
+        # O termo de relaxamento representa a alcalinidade tampão do tanque.
+        ph_rate = (0.035 * (7.3 - old_ph) + 0.035 * daylight
+                   - 0.027 * self.organic_load * thermal_metabolism
+                   + (0.020 if self.aerator else 0.0)
+                   + exchange * (7.2 - old_ph))
+        self.waterTemperature = new_t
+        self.oxygenLevel = clamp(old_o2 + oxygen_rate * hours, 0.0, 20.0)
+        self.phLevel = clamp(old_ph + ph_rate * hours, 5.0, 10.0)
+        self.salinityLevel = new_sal
+        self.organic_load = clamp(self.organic_load * math.exp(-dt / (6 * 3600)), 0.0, 3.0)
+
+    def snapshot(self):
         with self.lock:
-            idade = (time.monotonic() - self.last_good_monotonic
-                     if self.last_good_monotonic is not None else None)
-            valido = idade is not None and idade <= MAX_AGE_SECONDS
             return {
-                "tanque": "T001", "origem": "Orion/WaterStation", "modo": "referencia_sintetica_calibrada",
-                "independente_dos_sensores": False,
-                "fresco": valido,
-                "idadeSegundos": round(idade, 2) if idade is not None else None,
-                "ultimaAtualizacaoUTC": self.last_good_utc,
-                "comparacao": dict(self.comparacoes), "erro": self.error,
+                "tankId": "T001", "timeSimulatedSeconds": round(self.t_s, 2),
+                "dateObserved": datetime.now(timezone.utc).isoformat(),
+                "independente_dos_sensores": True,
+                "waterTemperature": round(self.waterTemperature, 4),
+                "oxygenLevel": round(self.oxygenLevel, 4),
+                "phLevel": round(self.phLevel, 4),
+                "salinityLevel": round(self.salinityLevel, 5),
+                "waterLevel": round(self.volume_m3 / 50.0 * 100, 3),
+                "volumeM3": round(self.volume_m3, 4),
+                "organicLoad": round(self.organic_load, 4),
+                "oxygenSaturationMgL": round(max(2.0, (14.62 - 0.3898 * self.waterTemperature + 0.006969 * self.waterTemperature**2 - 0.00005897 * self.waterTemperature**3) * (1 - 0.0055 * self.salinityLevel)), 3),
+                "actuators": {"aerator": self.aerator, "waterPump": self.pump},
+                "actuatorsStatusAgeSeconds": (round(time.monotonic() - self.actuators_updated, 1)
+                                                if self.actuators_updated is not None else None),
+                "lastFeed": self.last_feed,
             }
 
 
-def servidor(mundo: MundoFisico):
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            if self.path not in ("/estado", "/comparacao", "/health"):
-                return self.responder(404, {"erro": "Rota inexistente"})
-            estado = mundo.estado()
-            if self.path == "/health":
-                return self.responder(200 if estado["fresco"] else 503,
-                                      {"ok": estado["fresco"], "erro": estado["erro"]})
-            return self.responder(200 if estado["fresco"] else 503, estado)
+def get_status(url):
+    with urlopen(url, timeout=STATUS_TIMEOUT) as response:
+        status = json.load(response)
+    if not isinstance(status, dict) or "relay" not in status or status["relay"] not in ("on", "off"):
+        raise ValueError("/status sem campo relay")
+    return status["relay"] == "on"
 
-        def responder(self, status, body):
-            raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+
+def atualizar_atuadores(mundo):
+    # Só usar estados executados/observados, jamais comando desejado no Orion.
+    good = True
+    for name, url in (("aerator", AERATOR_URL), ("pump", PUMP_URL)):
+        try:
+            active = get_status(url)
+        except (OSError, ValueError) as exc:
+            LOG.warning("Sem /status válido de %s, efeito desativado: %s", name, exc)
+            active = False
+            good = False
+        with mundo.lock:
+            setattr(mundo, name, active)
+    # Não marcar consulta parcial como 100% fresca.
+    with mundo.lock:
+        if good:
+            mundo.actuators_updated = time.monotonic()
+    # O feeder registra um evento por dose entregue; polling é somente leitura.
+    # Evita obrigar o serviço de execução a emitir um segundo comando.
+    try:
+        with urlopen(FEEDER_URL, timeout=STATUS_TIMEOUT) as response:
+            feed = json.load(response).get("lastFeed")
+        if feed:
+            mundo.feed(feed)
+    except (OSError, ValueError, TypeError) as exc:
+        LOG.warning("Feeder /status indisponível ou inválido: %s", exc)
+
+
+def loop(mundo, stop):
+    while not stop.is_set():
+        atualizar_atuadores(mundo)
+        now = time.monotonic()
+        with mundo.lock:
+            elapsed = min(30.0, max(0, now - mundo.last_tick))
+            mundo.last_tick = now
+            if mundo.actuators_updated is None or now - mundo.actuators_updated > MAX_STATUS_AGE:
+                mundo.aerator = mundo.pump = False
+        mundo.step(elapsed * TIME_SCALE)
+        stop.wait(TICK_SECONDS)
+
+
+def server(mundo):
+    class Handler(BaseHTTPRequestHandler):
+        def write(self, status, body):
+            raw = json.dumps(body).encode()
             self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
 
+        def do_GET(self):
+            if self.path in ("/estado", "/api/estado"):
+                return self.write(200, mundo.snapshot())
+            if self.path == "/health":
+                return self.write(200, {"ok": True, "independente_dos_sensores": True})
+            return self.write(404, {"error": "not_found"})
+
+        def do_POST(self):
+            if self.path != "/events/feed":
+                return self.write(404, {"error": "not_found"})
+            if not FEED_TOKEN:
+                return self.write(503, {"error": "PHYSICS_FEED_TOKEN obrigatório"})
+            import hmac
+            if not hmac.compare_digest(self.headers.get("X-Physics-Token", ""), FEED_TOKEN):
+                return self.write(401, {"error": "unauthorized"})
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 8192:
+                    raise ValueError("tamanho inválido")
+                event = json.loads(self.rfile.read(size))
+                added = mundo.feed(event)
+                return self.write(200, {"accepted": added})
+            except (ValueError, TypeError, UnicodeDecodeError):
+                return self.write(422, {"error": "invalid_feed_event"})
+
         def log_message(self, fmt, *args):
-            LOG.info("%s - %s", self.address_string(), fmt % args)
+            LOG.info(fmt, *args)
+
     return ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
 
 
-def atualizar_em_loop(mundo: MundoFisico, stop: threading.Event):
-    while not stop.is_set():
-        try:
-            mundo.atualizar(consulta_orion())
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            mundo.erro(exc)
-            LOG.warning("Não foi possível consultar Orion: %s", exc)
-        stop.wait(POLL_SECONDS)
-
-
 def main():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    if TICK_SECONDS <= 0 or not 0 < TIME_SCALE <= 60 or STATUS_TIMEOUT <= 0:
+        raise ValueError("PHYSICS_TICK_SECONDS, PHYSICS_TIME_SCALE ou STATUS_TIMEOUT inválido")
+    logging.basicConfig(level=logging.INFO)
     mundo = MundoFisico()
     stop = threading.Event()
-    worker = threading.Thread(target=atualizar_em_loop, args=(mundo, stop), daemon=True)
+    worker = threading.Thread(target=loop, args=(mundo, stop), daemon=True)
     worker.start()
-    with servidor(mundo) as server:
-        try:
-            LOG.info("Referência física em :%s, somente leitura", PORT)
-            server.serve_forever()
-        finally:
-            stop.set()
-            worker.join(timeout=5)
+    try:
+        with server(mundo) as http:
+            LOG.info("Tanque físico independente T001 na porta %s", PORT)
+            http.serve_forever()
+    finally:
+        stop.set()
+        worker.join(timeout=3)
 
 
 if __name__ == "__main__":

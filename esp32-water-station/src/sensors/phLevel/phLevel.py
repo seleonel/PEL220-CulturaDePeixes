@@ -15,14 +15,10 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 # Support both relative imports (uvicorn) and direct script execution
-try:
-    from ..shared.tanqueConfig import TanqueConfig
-    from ..shared.provedor_dados_climaticos import buscar_clima
-except ImportError:
-    # Fallback para execução direta do script
-    sys.path.insert(0, str(Path(__file__).parent.parent))
-    from shared.tanqueConfig import TanqueConfig
-    from shared.provedor_dados_climaticos import buscar_clima
+from shared.tanqueConfig import TanqueConfig
+from shared.provedor_dados_climaticos import buscar_clima
+from shared.sensor_fisico import SensorFisico
+physical_sensor = SensorFisico("ph")
 
 load_dotenv()
 
@@ -345,19 +341,7 @@ _stop = threading.Event()
 
 
 def enviar_medicoes():
-    while not _stop.is_set():
-        try:
-            leitura = get_ph_level()
-            payload = {"sensor": "ph", "sensorId": SENSOR_ID,
-                       "tankId": TANK_ID, "value": leitura.ph_sensor}
-            request = urllib.request.Request(
-                ESP32_URL, data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(request, timeout=SEND_TIMEOUT) as response:
-                print("[ph] ESP32 HTTP", response.status, payload, flush=True)
-        except Exception as error:
-            print("[ph] Erro na leitura/envio; proximo ciclo:", error, flush=True)
-        _stop.wait(SEND_INTERVAL)
+    physical_sensor.run(_stop)
 
 
 @asynccontextmanager
@@ -403,103 +387,13 @@ def read_root():
 
 
 @app.get("/ph-level", response_model=PHLevelResponse, tags=["Sensors"])
-def get_ph_level(
-    hora_dia: Optional[float] = None,
-    temp_c: Optional[float] = None,
-    biomassa_kg: float = 800.0,
-    peso_medio_peixe_g: float = 350.0,
-    nivel_algas: float = 0.6,
-    carga_organica: float = 0.4,
-    horas_desde_alimentacao: float = 6.0,
-    vazao_renovacao_m3_h: float = 0.0,
-    ph_agua_entrada: float = 7.0,
-    vento_m_s: Optional[float] = None,
-    cobertura_nuvens: Optional[float] = None,
-):
-    """
-    Retorna o nível de pH em tempo real.
-    
-    Se temperatura ou hora não forem fornecidas, busca dados climáticos em tempo real.
-    
-    **Parâmetros:**
-    - `hora_dia`: Hora do dia (0-24) - usa hora atual se não fornecido
-    - `temp_c`: Temperatura da água em °C - usa clima real se não fornecido
-    - `biomassa_kg`: Biomassa total de peixes em kg (default: 800)
-    - `peso_medio_peixe_g`: Peso médio dos peixes em gramas (default: 350)
-    - `nivel_algas`: Nível de algas (0.0 a 1.0) - afeta consumo de CO2
-    - `carga_organica`: Carga orgânica no tanque (0.0 a 1.0) - afeta decomposição
-    - `horas_desde_alimentacao`: Horas desde a última alimentação
-    - `vazao_renovacao_m3_h`: Vazão de renovação de água (m³/h)
-    - `ph_agua_entrada`: pH da água de entrada (default: 7.0)
-    - `vento_m_s`: Velocidade do vento (m/s) - usa clima real se não fornecido
-    - `cobertura_nuvens`: Cobertura de nuvens (0.0 a 1.0) - usa clima real se não fornecido
-    
-    **Retorno:**
-    - `ph_sensor`: Leitura do sensor de pH
-    - `ph_real`: pH real no tanque
-    - `alcalinidade_meq_l`: Alcalinidade (buffer capacity)
-    - `desvio_pct`: Desvio da leitura vs. real (%)
-    - `taxa_neutralizacao`: Taxa de mudança de pH (unidades/h)
-    - `timestamp`: Timestamp da leitura
-    - `hora`: Hora simulada
-    """
-    try:
-        # Se temperatura não foi fornecida, busca do clima real
-        if temp_c is None:
-            try:
-                clima = buscar_clima()
-                temp_c = float(clima.get("temperature", 26.0))
-            except Exception:
-                temp_c = 26.0  # Fallback
-        
-        # Se hora não foi fornecida, usa hora atual
-        if hora_dia is None:
-            hora_dia = float(datetime.now().hour)
-        
-        # Se vento não foi fornecido, busca do clima real
-        if vento_m_s is None:
-            try:
-                clima = buscar_clima()
-                vento_m_s = float(clima.get("windSpeed", 1.5))
-            except Exception:
-                vento_m_s = 1.5  # Fallback
-        
-        # Se cobertura de nuvens não foi fornecida, estima do clima real
-        if cobertura_nuvens is None:
-            try:
-                clima = buscar_clima()
-                umidade = float(clima.get("relativeHumidity", 0.5))
-                cobertura_nuvens = max(0.0, min(1.0, umidade * 1.2 - 0.2))
-            except Exception:
-                cobertura_nuvens = 0.1  # Fallback
-        
-        sensor = get_sensor()
-        resultado = sensor.step(
-            dt_segundos=3600,
-            hora_dia=hora_dia,
-            temp_c=temp_c,
-            biomassa_kg=biomassa_kg,
-            peso_medio_peixe_g=peso_medio_peixe_g,
-            nivel_algas=nivel_algas,
-            carga_organica=carga_organica,
-            horas_desde_alimentacao=horas_desde_alimentacao,
-            vazao_renovacao_m3_h=vazao_renovacao_m3_h,
-            ph_agua_entrada=ph_agua_entrada,
-            vento_m_s=vento_m_s,
-            cobertura_nuvens=cobertura_nuvens,
-        )
-        
-        return PHLevelResponse(
-            ph_sensor=resultado["ph_sensor"],
-            ph_real=resultado["ph_real"],
-            alcalinidade_meq_l=resultado["alcalinidade_meq_l"],
-            desvio_pct=resultado["desvio_pct"],
-            taxa_neutralizacao=resultado["taxa_neutralizacao"],
-            timestamp=datetime.now().isoformat(),
-            hora=resultado["hora"],
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erro ao calcular pH: {str(e)}")
+def get_ph_level():
+    """Leitura atual do tanque físico compartilhado, com ruído do eletrodo."""
+    r = physical_sensor.read()
+    value, real = r["value"], r["physicalValue"]
+    return PHLevelResponse(ph_sensor=value, ph_real=real,
+        alcalinidade_meq_l=2.0, desvio_pct=round(100 * (value - real) / real, 2),
+        taxa_neutralizacao=0.0, timestamp=r["observedAt"], hora=float(datetime.now().hour))
 
 
 @app.post("/ph-level/simulate", response_model=PHLevelResponse, tags=["Sensors"])
