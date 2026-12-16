@@ -148,13 +148,79 @@ Observado na figura [[fig:prototipoPainel]], o protótipo apresenta a visualiza�
 #+NAME: fig:prototipoPainel
 [[file:O_painel_de_observabilidade/2026-11-30_00-58-20_screenshot.png]]
 
+* Dependências e Ambiente Experimental
 
-* Dependências
+Para replicar o ambiente experimental e os resultados apresentados no artigo técnico, são necessários os seguintes requisitos:
 
-1. =docker= ou =podman= instalado no sistema;
-   - =docker-compose= ou =podman-compose= instalado no sistema;
-2. Acesso a um sistema capaz de executar contêineres docker com suporte à virtualização;
-3. Acesso a um sistema capaz de se conectar à Internet.
+- *Sistema operacional:* Linux ou Windows com suporte à virtualização
+- *Motor de contêineres:* Docker (=29.10.2= ou superior) com Docker Compose v2+, ou Podman (=6.2.1= ou superior)
+- *Interpretador (para scripts auxiliares locais):* Python =3.14= ou superior
+- *Cliente REST API (para testes manuais):* Postman, Bruno ou Insomnia
+- Conexão com a Internet para download inicial das imagens Docker
+
+* Procedimento de Execução e Reprodutibilidade
+
+1. *Clonar o repositório e selecionar a tag oficial:*
+   #+BEGIN_SRC bash
+   git clone https://github.com/seleonel/PEL220-CulturaDePeixes
+   cd PEL220-CulturaDePeixes
+   git checkout entrega-final
+   cd esp32-water-station/src
+   #+END_SRC
+
+2. *Inicializar toda a pilha de serviços:*
+   O arquivo =.env= com as configurações acadêmicas padrão (=MYSQL_ROOT_PASSWORD=123=, =GRAFANA_PASSWORD=sua-senha-de-teste= e =CONTROL_TOKEN=) já está incluído no diretório =esp32-water-station/src=, permitindo subir o ambiente imediatamente:
+   #+BEGIN_SRC bash
+   docker compose up -d --build
+   #+END_SRC
+   /(Caso utilize Podman, execute =podman-compose up -d --build=.)/
+
+   Na inicialização, os 5 contêineres de provisionamento (=provisioner=, =actuators-provisioner=, =aerator-subscription=, =water-pump-subscription= e =history-provisioner=) registram automaticamente os dispositivos e subscrições no FIWARE e encerram com código =0= (=Exited (0)=). Para acompanhar o estado dos serviços:
+   #+BEGIN_SRC bash
+   docker compose ps -a
+   #+END_SRC
+
+* Mapeamento de Portas dos Serviços
+
+Todas as portas são publicadas localmente (=127.0.0.1=) para acesso direto aos painéis, APIs e simuladores:
+
+| Serviço                    | Contêiner             | Porta (Host : Contêiner) | Protocolo / Função                                                         |
+|----------------------------+-----------------------+--------------------------+----------------------------------------------------------------------------|
+| *Grafana*                  | =grafana=             | =3000:3000=              | Interface web e dashboards (=http://localhost:3000=, =admin= / =sua-senha-de-teste=)    |
+| *Orion Context Broker*     | =orion=               | =1026:1026=              | API REST NGSI-v2 de contexto atual (=http://localhost:1026/v2/entities=)   |
+| *IoT Agent JSON*           | =iot-agent=           | =4041:4041=              | API Northbound de provisionamento (=http://localhost:4041/iot/devices=)    |
+| *IoT Agent (Southbound)*   | =iot-agent=           | =7896:7896=              | Porta interna Ultralight/HTTP (consumida na rede Docker)                   |
+| *Mosquitto (MQTT)*         | =mosquitto=           | =1883:1883=              | Broker MQTT para telemetria e comandos (=mqtt://localhost:1883=)           |
+| *FIWARE Cygnus*            | =cygnus=              | =5050:5050=              | Receptor de notificações históricas para MySQL (=http://localhost:5050/notify=) |
+| *MySQL*                    | =mysql-db=            | =3306:3306=              | Banco relacional de séries temporais (=piscicultura=, =root= / =123=)      |
+| *MongoDB*                  | =mongo-db=            | =27017:27017=            | Banco NoSQL de estado atual do Orion e do IoT Agent                        |
+| *Digital Twin*             | =digital-twin=        | =8010:8010=              | API REST de controle automático/manual (=http://localhost:8010/status=)    |
+| *Tank Physics*             | =tank-physics=        | =8081:8081=              | Modelo físico-químico do tanque (=http://localhost:8081/estado=)           |
+| *ESP32 Sensors Hub*        | =esp32-sensors=       | =8080:8080=              | Gateway simulado dos sensores da estação =WS001=                           |
+| *Sensor Temperatura*       | =temperature-sensor=  | =3010:3010=              | Microsserviço simulado de temperatura da água                              |
+| *Sensor Oxigênio*          | =oxygen-sensor=       | =8001:8000=              | Microsserviço simulado de oxigênio dissolvido                              |
+| *Sensor pH*                | =ph-sensor=           | =8003:8003=              | Microsserviço simulado de pH da água                                       |
+| *Sensor Salinidade*        | =salinity-sensor=     | =8004:8001=              | Microsserviço simulado de salinidade da água                               |
+| *Controlador Aerador*      | =aerator-controller=  | =5001:5001=              | Simulador de atuação do aerador (=A001=)                                   |
+| *Controlador Bomba*        | =water-pump-controller= | =5002:5002=            | Simulador de atuação da bomba d'água (=P001=)                              |
+| *Controlador Alimentador*  | =feeder-controller=   | =5003:5003=              | Simulador de atuação do alimentador automático (=F001=)                    |
+
+* Validação Rápida do Ambiente
+
+- *Grafana:* Acesse =http://localhost:3000= (=admin= / =sua-senha-de-teste=), abra o dashboard *Tanque T001 - WaterStation (PEL220)* e selecione o intervalo =Last 15 minutes=.
+- *Orion Context Broker (NGSI-v2):*
+  #+BEGIN_SRC bash
+  curl -s http://localhost:1026/v2/entities \
+    -H "fiware-service: piscicultura" \
+    -H "fiware-servicepath: /tanque01"
+  #+END_SRC
+- *Acionamento Manual (Postman / Bruno / Insomnia):* Importe a coleção REST do projeto (=Baixar_Collection_Postman_-_Piscicultura_IoT.json=), configure a variável =controlToken= com o valor de =CONTROL_TOKEN= presente no =.env= e dispare as requisições da pasta =05 - Digital Twin: manual e automatico=.
+- *MySQL (Histórico):*
+  #+BEGIN_SRC bash
+  docker compose exec mysql-db mysql -uroot -p123 piscicultura -e "SHOW TABLES;"
+  #+END_SRC
+- *Encerramento:* Use =docker compose down= para parar os contêineres mantendo os dados históricos, ou =docker compose down -v= para remover também os volumes.
+
 
 * Referências
 COSTA, D.; ROCHA, E. M.; COSTA, V.; ROCHA, M. M.; MARQUES, C. Edge-enabled distributed digital twins with embedded intelligence for smart aquaculture systems. /Journal of Ambient Intelligence and Smart Environments/, v. 18, n. 1, p. 160-175, 2025.
