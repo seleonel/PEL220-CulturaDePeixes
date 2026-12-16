@@ -9,6 +9,8 @@ x-sensor-common: &sensor-common
     SEND_TIMEOUT: "3"
     PHYSICS_URL: http://tank-physics:8081/estado
     PHYSICS_TIMEOUT: "3"
+    PHYSICS_URL: http://tank-physics:8081/estado
+    PHYSICS_TIMEOUT: "3"
 
   depends_on:
     esp32-sensors:
@@ -89,6 +91,26 @@ services:
       iot-agent:
         condition: service_started
     restart: 'no'
+
+  actuators-provisioner:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+    - ./fiware/provision_actuators.py:/app/provision_actuators.py:ro
+    command:
+    - python
+    - provision_actuators.py
+    environment:
+      IOTA_URL: http://iot-agent:4041
+      CBROKER_URL: http://orion:1026
+      FIWARE_SERVICE: piscicultura
+      FIWARE_SERVICEPATH: /tanque01
+      APIKEY: pel220
+    depends_on:
+      provisioner:
+        condition: service_completed_successfully
+    restart: 'no'
+
   esp32-sensors: 
     build:
       context: ./sensors/shared/esp32_sensors
@@ -262,6 +284,7 @@ services:
       dockerfile: Dockerfile.esp32-actuators
     environment:
       APIKEY: pel220
+      CONTROL_TOKEN: ${CONTROL_TOKEN}
       MQTT_HOST: mosquitto
       MQTT_PORT: '1883'
       DEVICE_ID: motor001
@@ -362,10 +385,12 @@ services:
         condition: service_started
       provisioner:
         condition: service_completed_successfully
+      actuators-provisioner:
+        condition: service_completed_successfully
     restart: 'no'
   digital-twin:
     build:
-      context: ./digital-twin
+      context: .
       dockerfile: Dockerfile.digital-twin
     ports:
     - "8010:8010"
