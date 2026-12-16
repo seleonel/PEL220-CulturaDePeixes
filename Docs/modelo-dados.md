@@ -2,7 +2,12 @@
 <!-- Atende as aulas 6 e 7
 -->
 
+
 Este documento especifica o modelo de entidades gerenciado pelo **Orion Context Broker**, seguindo as convenções dos **Smart Data Models** (FIWARE Foundation) e o padrão de escalabilidade `[A-z][A-z]?[0-9]{1,3}` definido para o projeto.
+
+* **Tenant (`fiware-service`):** `piscicultura`
+* **Escopo hierárquico (`fiware-servicepath`):** `/tanque01` (isolamento lógico por tanque; todas as requisições REST ao Orion/IoT Agent e tabelas geradas pelo Cygnus utilizam esse prefixo).
+
 
 ## 1. Diagrama de Entidades e Relacionamentos
 
@@ -25,7 +30,7 @@ Os relacionamentos seguem a convenção de navegação do **filho para o pai** (
 | **WaterStation** | `TimeInstant` | `DateTime` | ISO 8601 | Calculado (IoT Agent) | Carimbo de tempo da última atualização recebida. |
 | **WaterStation** | `refWaterTank` | `Relationship` | — | Estático | Vínculo com a entidade pai `WaterTank`. |
 | **Aerator / WaterPump / Feeder** | `state` | `Text` | — | Medida (MQTT) | Estado operacional atual (`ON`, `OFF`, `IDLE`). |
-| **Aerator / WaterPump / Feeder** | `on` / `off` (ou `open` / `close`) | `command` | — | Comando | Gatilho de atuação enviado via `PATCH` no Orion. |
+| **Aerator / WaterPump / Feeder** | `on` / `off` (ou `open` / `closed`) | `command` | — | Comando | Gatilho de atuação enviado via `PATCH` no Orion. |
 | **Aerator / WaterPump / Feeder** | `*_status` / `*_info` | `commandStatus` / `Text` | — | Retorno (`cmdexe`) | Confirmação de execução vinda do `Motor Commander`. |
 | **Aerator / WaterPump / Feeder** | `refWaterTank` | `Relationship` | — | Estático | Vínculo com a entidade pai `WaterTank`. |
 
@@ -69,7 +74,7 @@ Os demais (Aerator, WaterPump e Feeder) foram inferidos
 ### Entidade `Aerator` (mesma estrutura para `WaterPump` e `Feeder`)
 ```json
 {
-  "id": "urn:ngsi-ld:Aerator:AE001",
+  "id": "urn:ngsi-ld:Aerator:A001",
   "type": "Aerator",
   "state": { "type": "Text", "value": "OFF" },
   "on": { "type": "command", "value": "" },
@@ -86,4 +91,5 @@ Lógica disponível no fiware/provision_history.py
 * **Quem cria:** Script de inicialização (`fiware/provision.py`) via API REST do Orion (`POST /v2/entities`) e do IoT Agent (`POST /iot/devices`).
 * **Quem atualiza:** O `IoT Agent JSON` atualiza continuamente os atributos medidos (`waterTemperature`, `oxygenLevel`, `phLevel`, `salinityLevel`, `state`) e o carimbo `TimeInstant`; o `Controlador` dispara comandos via `PATCH /v2/entities/{id}/attrs`.
 * **Quem apaga:** Administrador do sistema ou script de limpeza (`DELETE /v2/entities/{id}`) durante manutenção ou desativação de um tanque.
-* **Subscrição Histórica (`fiware/provision_history.py`):** Assina alterações em `waterTemperature`, `oxygenLevel`, `phLevel` e `salinityLevel` da entidade `WaterStation` e notifica o **FIWARE Cygnus** (`http://cygnus:5055/notify`) para persistência em série temporal no **MySQL** (retenção mínima de 30 dias).
+* **Subscrição Histórica (`fiware/provision_history.py`):** Assina alterações em `waterTemperature`, `oxygenLevel`, `phLevel`, `salinityLevel` (da `WaterStation:WS001`) e `state` (dos atuadores `Aerator:A001`, `WaterPump:P001` e `Feeder:F001`) no escopo `fiware-service: piscicultura` e `fiware-servicepath: /tanque01`, notificando o **FIWARE Cygnus** (`http://cygnus:5050/notify`) para persistência em série temporal no **MySQL** (retenção mínima de 30 dias).
+

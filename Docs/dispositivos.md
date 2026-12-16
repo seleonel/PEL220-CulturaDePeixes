@@ -14,7 +14,7 @@ Na arquitetura do sistema, a camada de percepção e atuação (`SCD`) é feita 
 | Nó | ID no Broker | Papel na Arquitetura | Interfaces / Protocolos |
 | :--- | :--- | :--- | :--- |
 | **WaterStation** | `ws001` | Concentrador de leitura dos parâmetros físico-químicos da água e envio periódico de telemetria. | HTTP POST interno (sensores simulados $\rightarrow$ gateway) e MQTT (`Publish` a cada 5 s). |
-| **Motor Commander** | `mc001` | Controlador de potência dos atuadores, confirmação de comandos (`cmdexe`) e execução de regra local de contingência. | MQTT (`Subscribe` em comandos, `Publish` em resultados/estado) e enlace direto de contingência com `ws001`. |
+| **Motor Commander** | `motor001` | Controlador de potência dos atuadores, confirmação de comandos (`cmdexe`) e execução de regra local de contingência. | MQTT (`Subscribe` em comandos, `Publish` em resultados/estado) e enlace direto de contingência com `ws001`. |
 
 
 ## 2. Cadeia de Medição (Sensores)
@@ -37,21 +37,21 @@ Na arquitetura do sistema, a camada de percepção e atuação (`SCD`) é feita 
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Aerador** | `Aerator` | `on` / `off` | Nagano NAC220 | Difusão de oxigênio na coluna d'água. | Liga automaticamente se `oxygenLevel < 4,5 mg/L` e o servidor/Orion estiver inacessível (autonomia mínima de 30 min). |
 | **Bomba de Água** | `WaterPump` | `on` / `off` | AquaLife BP100 | Renovação parcial com água fresca e regulação térmica/química. | Liga por pulso de segurança se `waterTemperature > 32,0 °C` sem rede. |
-| **Alimentador Automático** | `Feeder` | `on` / `off` | Bonkoski B800 | Liberação programada de ração. | Bloqueado em modo de contingência (evita degradação da qualidade da água sem supervisão). |
+| **Alimentador Automático** | `Feeder` | `open` / `closed` | Bonkoski B800 | Liberação programada de ração. | Bloqueado em modo de contingência (evita degradação da qualidade da água sem supervisão). |
 
 ## 4. Contrato de Comunicação MQTT (IoT Agent JSON)
 
 * **Broker:** Eclipse Mosquitto 2.0 (porta `1883`, QoS 1 para comandos e QoS 0/1 para telemetria).
-* **Chave de Serviço (`apikey`):** `pel220` | **Tenant (`fiware-service`):** `piscicultura` | **Service Path:** `/`.
+* **Chave de Serviço (`apikey`):** `pel220` | **Tenant (`fiware-service`):** `piscicultura` | **Service Path:** `/tanque01`.
 * **Tópico de Telemetria (`WaterStation` $\rightarrow$ `IoT Agent`):**
   * Tópico: `/json/pel220/ws001/attrs`
   * Carga útil: `{"t": 27.4, "o": 6.1, "p": 7.2, "s": 1.5}`
 
 * **Tópico de Comando (`IoT Agent` $\rightarrow$ `Motor Commander`):**
-  * Tópico: `/pel220/mc001/cmd`
+  * Tópico: `/pel220/motor001/cmd`
   * Carga útil: `{"aerator": "ON"}`
 * **Tópico de Confirmação (`Motor Commander` $\rightarrow$ `IoT Agent`):**
-  * Tópico: `/json/pel220/mc001/cmdexe`
+  * Tópico: `/json/pel220/motor001/cmdexe`
   * Carga útil: `{"aerator_status": "OK", "aerator_info": "EXECUTED"}`
   
 
