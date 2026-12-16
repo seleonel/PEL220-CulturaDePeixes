@@ -299,10 +299,10 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "value"
+            "mode": "thresholds"
           },
           "custom": {
-            "fillOpacity": 75,
+            "fillOpacity": 70,
             "hideFrom": {
               "legend": false,
               "tooltip": false,
@@ -313,41 +313,22 @@
             "spanNulls": false
           },
           "mappings": [
-            {
-              "options": {
-                "ON": {
-                  "color": "green",
-                  "index": 0,
-                  "text": "ON"
-                },
-                "OPEN": {
-                  "color": "green",
-                  "index": 1,
-                  "text": "OPEN"
-                },
-                "OFF": {
-                  "color": "#F28B82",
-                  "index": 2,
-                  "text": "OFF"
-                },
-                "CLOSED": {
-                  "color": "#F28B82",
-                  "index": 3,
-                  "text": "CLOSED"
-                }
-              },
-              "type": "value"
-            }
-          ],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#F28B82",
-                "value": null
-              }
-            ]
+          {
+            "options": {
+              "CLOSED": { "color": "blue", "index": 3, "text": "Fechado" },
+              "OFF": { "color": "blue", "index": 1, "text": "Desligado" },
+              "ON": { "color": "green", "index": 0, "text": "Ligado" },
+              "OPEN": { "color": "green", "index": 2, "text": "Aberto" }
+            },
+            "type": "value"
           }
+        ],
+        "thresholds": {
+          "mode": "absolute",
+          "steps": [
+            { "color": "blue", "value": null }
+          ]
+        }
         },
         "overrides": []
       },
@@ -360,108 +341,36 @@
       "id": 103,
       "options": {
         "alignValue": "left",
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
+        "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
         "mergeValues": true,
         "rowHeight": 0.9,
-        "showValue": "auto",
-        "tooltip": {
-          "mode": "single",
-          "sort": "none"
-        }
+        "showValue": "always",
+        "tooltip": { "mode": "single", "sort": "none" }
       },
       "targets": [
         {
-          "dataset": "mysql",
-          "datasource": {
-            "type": "mysql",
-            "uid": "piscicultura-mysql"
-          },
+          "datasource": { "type": "mysql", "uid": "piscicultura-mysql" },
           "editorMode": "code",
-          "format": "table",
+          "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT\r\n  recvTimeTs / 1000 AS \"time\",\r\n  attrValue AS \"Aerador\"\r\nFROM `tanque01_urn_ngsi-ld_Aerator_A001_Aerator`\r\nWHERE attrName = 'state'\r\n  --AND $__unixEpochFilter(recvTimeTs / 1000)\r\nORDER BY recvTimeTs ASC\r\n",
-          "refId": "A",
-          "sql": {
-            "columns": [
-              {
-                "parameters": [],
-                "type": "function"
-              }
-            ],
-            "groupBy": [
-              {
-                "property": {
-                  "type": "string"
-                },
-                "type": "groupBy"
-              }
-            ],
-            "limit": 50
-          }
+          "rawSql": "SELECT\n  recvTimeTs / 1000 AS \"time\",\n  attrValue AS \"Bomba\"\nFROM `tanque01_urn_ngsi-ld_WaterPump_P001_WaterPump`\nWHERE attrName = 'state'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC",
+          "refId": "A"
         },
         {
-          "dataset": "mysql",
-          "datasource": {
-            "type": "mysql",
-            "uid": "piscicultura-mysql"
-          },
+          "datasource": { "type": "mysql", "uid": "piscicultura-mysql" },
           "editorMode": "code",
-          "format": "table",
-          "hide": false,
+          "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT\r\n  recvTimeTs / 1000 AS \"time\",\r\n  attrValue AS \"Bomba\"\r\nFROM `tanque01_urn_ngsi-ld_WaterPump_P001_WaterPump`\r\nWHERE attrName = 'state'\r\n  --AND $__unixEpochFilter(recvTimeTs / 1000)\r\nORDER BY recvTimeTs ASC\r\n",
-          "refId": "B",
-          "sql": {
-            "columns": [
-              {
-                "parameters": [],
-                "type": "function"
-              }
-            ],
-            "groupBy": [
-              {
-                "property": {
-                  "type": "string"
-                },
-                "type": "groupBy"
-              }
-            ],
-            "limit": 50
-          }
+          "rawSql": "SELECT\n  recvTimeTs / 1000 AS \"time\",\n  attrValue AS \"Aerador\"\nFROM `tanque01_urn_ngsi-ld_Aerator_A001_Aerator`\nWHERE attrName = 'state'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC",
+          "refId": "B"
         },
         {
-          "dataset": "mysql",
-          "datasource": {
-            "type": "mysql",
-            "uid": "piscicultura-mysql"
-          },
+          "datasource": { "type": "mysql", "uid": "piscicultura-mysql" },
           "editorMode": "code",
-          "format": "table",
-          "hide": false,
+          "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT\r\n  recvTimeTs / 1000 AS \"time\",\r\n  attrValue AS \"Alimentador\"\r\nFROM `tanque01_urn_ngsi-ld_Feeder_F001_Feeder`\r\nWHERE attrName = 'state'\r\n  --AND $__unixEpochFilter(recvTimeTs / 1000)\r\nORDER BY recvTimeTs ASC\r\n",
-          "refId": "C",
-          "sql": {
-            "columns": [
-              {
-                "parameters": [],
-                "type": "function"
-              }
-            ],
-            "groupBy": [
-              {
-                "property": {
-                  "type": "string"
-                },
-                "type": "groupBy"
-              }
-            ],
-            "limit": 50
-          }
+          "rawSql": "SELECT\n  recvTimeTs / 1000 AS \"time\",\n  attrValue AS \"Alimentador\"\nFROM `tanque01_urn_ngsi-ld_Feeder_F001_Feeder`\nWHERE attrName = 'state'\n  AND $__unixEpochFilter(recvTimeTs / 1000)\nORDER BY recvTimeTs ASC",
+          "refId": "C"
         }
       ],
       "title": "Atuadores",
@@ -758,7 +667,7 @@
         ]
       },
       "gridPos": {
-        "h": 13,
+        "h": 8,
         "w": 12,
         "x": 0,
         "y": 12
@@ -939,7 +848,7 @@
         ]
       },
       "gridPos": {
-        "h": 13,
+        "h": 8,
         "w": 12,
         "x": 12,
         "y": 12
@@ -1033,7 +942,7 @@
     "list": []
   },
   "time": {
-    "from": "now-24h",
+    "from": "now-15m",
     "to": "now"
   },
   "timepicker": {},
