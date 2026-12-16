@@ -299,10 +299,10 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "mode": "value"
           },
           "custom": {
-            "fillOpacity": 70,
+            "fillOpacity": 75,
             "hideFrom": {
               "legend": false,
               "tooltip": false,
@@ -312,17 +312,39 @@
             "lineWidth": 0,
             "spanNulls": false
           },
-          "mappings": [],
+          "mappings": [
+            {
+              "options": {
+                "ON": {
+                  "color": "green",
+                  "index": 0,
+                  "text": "ON"
+                },
+                "OPEN": {
+                  "color": "green",
+                  "index": 1,
+                  "text": "OPEN"
+                },
+                "OFF": {
+                  "color": "#F28B82",
+                  "index": 2,
+                  "text": "OFF"
+                },
+                "CLOSED": {
+                  "color": "#F28B82",
+                  "index": 3,
+                  "text": "CLOSED"
+                }
+              },
+              "type": "value"
+            }
+          ],
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "#F28B82",
                 "value": null
-              },
-              {
-                "color": "red",
-                "value": 80
               }
             ]
           }
@@ -361,8 +383,68 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT\r\n  FLOOR(recvTimeTs / 1000) AS \"time\",\r\n  attrValue AS \"Bomba\"\r\nFROM `tanque01_urn_ngsi-ld_WaterPump_P001_WaterPump`\r\nWHERE attrName = 'state'\r\n  -- AND $__unixEpochFilter(FLOOR(recvTimeTs / 1000))\r\nORDER BY recvTimeTs ASC\r\n\r\nSELECT\r\n  FLOOR(recvTimeTs / 1000) AS \"time\",\r\n  attrValue AS \"Aerador\"\r\nFROM `tanque01_urn_ngsi-ld_Aerator_A001_Aerator`\r\nWHERE attrName = 'state'\r\n  -- AND $__unixEpochFilter(FLOOR(recvTimeTs / 1000))\r\nORDER BY recvTimeTs ASC\r\n\r\nSELECT\r\n  FLOOR(recvTimeTs / 1000) AS \"time\",\r\n  attrValue AS \"Alimentador\"\r\nFROM `tanque01_urn_ngsi-ld_Feeder_F001_Feeder`\r\nWHERE attrName = 'state'\r\n  -- AND $__unixEpochFilter(FLOOR(recvTimeTs / 1000))\r\nORDER BY recvTimeTs ASC\r\n",
+          "rawSql": "SELECT\r\n  recvTimeTs / 1000 AS \"time\",\r\n  attrValue AS \"Aerador\"\r\nFROM `tanque01_urn_ngsi-ld_Aerator_A001_Aerator`\r\nWHERE attrName = 'state'\r\n  --AND $__unixEpochFilter(recvTimeTs / 1000)\r\nORDER BY recvTimeTs ASC\r\n",
           "refId": "A",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        },
+        {
+          "dataset": "mysql",
+          "datasource": {
+            "type": "mysql",
+            "uid": "piscicultura-mysql"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "hide": false,
+          "rawQuery": true,
+          "rawSql": "SELECT\r\n  recvTimeTs / 1000 AS \"time\",\r\n  attrValue AS \"Bomba\"\r\nFROM `tanque01_urn_ngsi-ld_WaterPump_P001_WaterPump`\r\nWHERE attrName = 'state'\r\n  --AND $__unixEpochFilter(recvTimeTs / 1000)\r\nORDER BY recvTimeTs ASC\r\n",
+          "refId": "B",
+          "sql": {
+            "columns": [
+              {
+                "parameters": [],
+                "type": "function"
+              }
+            ],
+            "groupBy": [
+              {
+                "property": {
+                  "type": "string"
+                },
+                "type": "groupBy"
+              }
+            ],
+            "limit": 50
+          }
+        },
+        {
+          "dataset": "mysql",
+          "datasource": {
+            "type": "mysql",
+            "uid": "piscicultura-mysql"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "hide": false,
+          "rawQuery": true,
+          "rawSql": "SELECT\r\n  recvTimeTs / 1000 AS \"time\",\r\n  attrValue AS \"Alimentador\"\r\nFROM `tanque01_urn_ngsi-ld_Feeder_F001_Feeder`\r\nWHERE attrName = 'state'\r\n  --AND $__unixEpochFilter(recvTimeTs / 1000)\r\nORDER BY recvTimeTs ASC\r\n",
+          "refId": "C",
           "sql": {
             "columns": [
               {
@@ -676,7 +758,7 @@
         ]
       },
       "gridPos": {
-        "h": 8,
+        "h": 13,
         "w": 12,
         "x": 0,
         "y": 12
@@ -857,7 +939,7 @@
         ]
       },
       "gridPos": {
-        "h": 8,
+        "h": 13,
         "w": 12,
         "x": 12,
         "y": 12
@@ -951,7 +1033,7 @@
     "list": []
   },
   "time": {
-    "from": "now-15m",
+    "from": "now-24h",
     "to": "now"
   },
   "timepicker": {},
