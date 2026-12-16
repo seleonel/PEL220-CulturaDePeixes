@@ -1,0 +1,155 @@
+# Piscicultura IoT - ambiente didatico, nao usar em producao.
+# Estrutura esperada: esp32/esp32_simulada.py, sensors/{temperature,oxygen,ph,salinity}/*.py,
+# shared/{tanqueConfig.py,provedor_dados_climaticos.py}, fiware/provision.py
+x-sensor-common: &sensor-common
+  restart: unless-stopped
+  environment: &sensor-env
+    ESP32_URL: http://esp32-waterstation:8080/telemetry
+    TANK_ID: T001
+    SEND_INTERVAL: "5"
+    SEND_TIMEOUT: "3"
+  depends_on:
+    esp32-waterstation:
+      condition: service_started
+
+services:
+  mongo-db:
+    image: mongo:6.0
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  orion:
+    image: quay.io/fiware/orion:4.1.0
+    command: -dbURI mongodb://mongo-db -logLevel INFO
+    ports:
+      - "1026:1026"
+    depends_on:
+      mongo-db:
+        condition: service_healthy
+
+  mosquitto:
+    image: eclipse-mosquitto:2.0.18
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-data:/mosquitto/data
+
+  iot-agent:
+    image: quay.io/fiware/iotagent-json:3.7.0-distroless
+    ports:
+      - "4041:4041"
+    environment:
+      IOTA_CB_HOST: orion
+      IOTA_CB_PORT: "1026"
+      IOTA_NORTH_PORT: "4041"
+      IOTA_REGISTRY_TYPE: mongodb
+      IOTA_MONGO_HOST: mongo-db
+      IOTA_MONGO_PORT: "27017"
+      IOTA_MONGO_DB: iotagentjson
+      IOTA_MQTT_HOST: mosquitto
+      IOTA_MQTT_PORT: "1883"
+      IOTA_DEFAULT_TRANSPORT: MQTT
+      IOTA_PROVIDER_URL: http://iot-agent:4041
+      IOTA_DEFAULT_RESOURCE: /iot/json
+      IOTA_CB_NGSI_VERSION: v2
+      IOTA_AUTOCAST: "true"
+      IOTA_TIMESTAMP: "true"
+    depends_on:
+      mongo-db:
+        condition: service_healthy
+      orion:
+        condition: service_started
+      mosquitto:
+        condition: service_started
+
+  # Provisionamento e obrigatorio antes da primeira telemetria.
+  provisioner:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+      - ./fiware/provision.py:/app/provision.py:ro
+    command: ["python", "provision.py"]
+    environment:
+      IOTA_URL: http://iot-agent:4041
+      FIWARE_SERVICE: piscicultura
+      FIWARE_SERVICEPATH: /tanque01
+      APIKEY: pel220
+      DEVICE_ID: ws001
+    depends_on:
+      iot-agent:
+        condition: service_started
+    restart: "no"
+
+  esp32-waterstation:
+    build:
+      context: ./esp32
+      dockerfile: Dockerfile.esp32
+    ports:
+      - "8080:8080"
+    environment:
+      DEVICE_ID: ws001
+      APIKEY: pel220
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      PUBLISH_INTERVAL: "5"
+      MAX_AGE_SECONDS: "30"
+    depends_on:
+      provisioner:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  temperature-sensor:
+    <<: *sensor-common
+    build:
+      context: .
+      dockerfile: sensors/temperature/Dockerfile.temperature
+    environment:
+      <<: *sensor-env
+      SENSOR_ID: temperature001
+      MODO: simulado
+      PORTA: "3010"
+    ports:
+      - "3010:3010"
+
+  oxygen-sensor:
+    <<: *sensor-common
+    build:
+      context: .
+      dockerfile: sensors/oxygenLevel/Dockerfile.oxygen
+    environment:
+      <<: *sensor-env
+      SENSOR_ID: oxygen001
+    ports:
+      - "8001:8000"
+
+  ph-sensor:
+    <<: *sensor-common
+    build:
+      context: .
+      dockerfile: sensors/phLevel/Dockerfile.ph
+    environment:
+      <<: *sensor-env
+      SENSOR_ID: ph001
+    ports:
+      - "8003:8003"
+
+  salinity-sensor:
+    <<: *sensor-common
+    build:
+      context: .
+      dockerfile: sensors/salinity/Dockerfile.salinity
+    environment:
+      <<: *sensor-env
+      SENSOR_ID: salinity001
+    ports:
+      - "8004:8001"
+
+volumes:
+  mongo-data:
+  mosquitto-data:

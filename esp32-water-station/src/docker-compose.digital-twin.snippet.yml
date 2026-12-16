@@ -1,0 +1,35 @@
+# Adicionar SOB services: do docker-compose.yml existente.
+# Requer arquivo .env com CONTROL_TOKEN; não publicar a porta em todas as interfaces.
+services:
+  digital-twin:
+    build:
+      context: ./digital-twin
+      dockerfile: Dockerfile.digital-twin
+    environment:
+      ORION_URL: http://orion:1026
+      MONGO_URL: mongodb://mongo-db:27017
+      MONGO_DATABASE: digital_twin
+      FIWARE_SERVICE: piscicultura
+      FIWARE_SERVICEPATH: /tanque01
+      STATION_ID: urn:ngsi-ld:WaterStation:WS001
+      STATION_TYPE: WaterStation
+      CALLBACK_URL: http://digital-twin:8010/notify
+      PORT: '8010'
+      POLL_SECONDS: '10'
+      MAX_GAP_SECONDS: '60'
+      SENSOR_MAX_AGE_SECONDS: '90'
+      RETRY_SECONDS: '60'
+      CONTROL_TOKEN: ${CONTROL_TOKEN:?Configure CONTROL_TOKEN in .env}
+      MAX_MANUAL_SECONDS: '86400'
+    # Só para testes locais:
+    # ports:
+    #   - '127.0.0.1:8010:8010'
+    depends_on:
+      mongo-db:
+        condition: service_healthy
+      orion:
+        condition: service_started
+      provisioner:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    # Uma instância apenas. Remover subscriptions automáticas legadas.

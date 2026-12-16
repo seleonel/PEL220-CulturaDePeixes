@@ -1,0 +1,450 @@
+# Piscicultura IoT - ambiente didatico; credenciais de MySQL/MQTT nao seguras para producao.
+x-sensor-common: &sensor-common
+  restart: unless-stopped
+
+  environment: &sensor-env
+    ESP32_URL: http://esp32-sensors:8080/telemetry
+    TANK_ID: T001
+    SEND_INTERVAL: "5"
+    SEND_TIMEOUT: "3"
+    PHYSICS_URL: http://tank-physics:8081/estado
+    PHYSICS_TIMEOUT: "3"
+    PHYSICS_URL: http://tank-physics:8081/estado
+    PHYSICS_TIMEOUT: "3"
+
+  depends_on:
+    esp32-sensors:
+      condition: service_started
+      
+services:
+  mongo-db:
+    image: mongo:6.0
+    volumes:
+    - mongo-data:/data/db
+    healthcheck:
+      test:
+      - CMD
+      - mongosh
+      - --quiet
+      - --eval
+      - db.adminCommand('ping').ok
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  orion:
+    image: quay.io/fiware/orion:4.1.0
+    command: -dbURI mongodb://mongo-db -logLevel INFO
+    ports:
+    - 1026:1026
+    depends_on:
+      mongo-db:
+        condition: service_healthy
+  mosquitto:
+    image: eclipse-mosquitto:2.0.18
+    ports:
+    - 1883:1883
+    volumes:
+    - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    - mosquitto-data:/mosquitto/data
+  iot-agent:
+    image: quay.io/fiware/iotagent-json:3.7.0-distroless
+    ports:
+    - 4041:4041
+    environment:
+      IOTA_CB_HOST: orion
+      IOTA_CB_PORT: '1026'
+      IOTA_NORTH_PORT: '4041'
+      IOTA_REGISTRY_TYPE: mongodb
+      IOTA_MONGO_HOST: mongo-db
+      IOTA_MONGO_PORT: '27017'
+      IOTA_MONGO_DB: iotagentjson
+      IOTA_MQTT_HOST: mosquitto
+      IOTA_MQTT_PORT: '1883'
+      IOTA_DEFAULT_TRANSPORT: MQTT
+      IOTA_PROVIDER_URL: http://iot-agent:4041
+      IOTA_DEFAULT_RESOURCE: /iot/json
+      IOTA_CB_NGSI_VERSION: v2
+      IOTA_AUTOCAST: 'true'
+      IOTA_TIMESTAMP: 'true'
+    depends_on:
+      mongo-db:
+        condition: service_healthy
+      orion:
+        condition: service_started
+      mosquitto:
+        condition: service_started
+  provisioner:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+    - ./fiware/provision.py:/app/provision.py:ro
+    command:
+    - python
+    - provision.py
+    environment:
+      IOTA_URL: http://iot-agent:4041
+      FIWARE_SERVICE: piscicultura
+      FIWARE_SERVICEPATH: /tanque01
+      APIKEY: pel220
+      DEVICE_ID: ws001
+    depends_on:
+      iot-agent:
+        condition: service_started
+    restart: 'no'
+
+  actuators-provisioner:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+    - ./fiware/provision_actuators.py:/app/provision_actuators.py:ro
+    command:
+    - python
+    - provision_actuators.py
+    environment:
+      IOTA_URL: http://iot-agent:4041
+      CBROKER_URL: http://orion:1026
+      FIWARE_SERVICE: piscicultura
+      FIWARE_SERVICEPATH: /tanque01
+      APIKEY: pel220
+    depends_on:
+      provisioner:
+        condition: service_completed_successfully
+    restart: 'no'
+
+  esp32-sensors: 
+    build:
+      context: ./sensors/shared/esp32_sensors
+      dockerfile: Dockerfile.esp32Sensors
+    ports:
+    - 8080:8080
+    environment:
+      DEVICE_ID: ws001
+      APIKEY: pel220
+      MQTT_HOST: mosquitto
+      MQTT_PORT: '1883'
+      PUBLISH_INTERVAL: '5'
+      MAX_AGE_SECONDS: '30'
+    depends_on:
+      provisioner:
+        condition: service_completed_successfully
+    restart: unless-stopped
+  tank-physics:
+    build:
+      context: .
+      dockerfile: tank-physics/Dockerfile
+    environment:
+      PORT: "8081"
+      # Somente o ambiente de desenvolvimento; NÃO commitar o segredo no Git.
+      PHYSICS_TEST_TOKEN: ${PHYSICS_TEST_TOKEN:?Configure PHYSICS_TEST_TOKEN in .env}
+      PHYSICS_TEST_MAX_SECONDS: "1800"
+      PHYSICS_TIME_SCALE: "1"
+      PHYSICS_TICK_SECONDS: "1"
+      AERATOR_STATUS_URL: http://aerator-controller:5001/status
+      PUMP_STATUS_URL: http://water-pump-controller:5002/status
+      FEEDER_STATUS_URL: http://feeder-controller:5003/status
+    ports:
+      - "127.0.0.1:8081:8081"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8081/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 6
+    restart: unless-stopped
+  temperature-sensor:
+    <<: *sensor-common
+    build:
+      context: .
+      dockerfile: sensors/temperature/Dockerfile.temperature
+    environment:
+      <<: *sensor-env
+      SENSOR_ID: temperature001
+      MODO: simulado
+      PORTA: '3010'
+    ports:
+    - 3010:3010
+    depends_on:
+      esp32-sensors:
+        condition: service_started
+      tank-physics:
+        condition: service_healthy
+    restart: unless-stopped
+  oxygen-sensor:
+    <<: *sensor-common
+    build:
+      context: .
+      dockerfile: sensors/oxygenLevel/Dockerfile.oxygen
+    environment:
+      <<: *sensor-env
+      SENSOR_ID: oxygen001
+    ports:
+    - 8001:8000
+    depends_on:
+      esp32-sensors:
+        condition: service_started
+      tank-physics:
+        condition: service_healthy
+    restart: unless-stopped
+  ph-sensor:
+    <<: *sensor-common
+    build:
+      context: .
+      dockerfile: sensors/phLevel/Dockerfile.ph
+    environment:
+      <<: *sensor-env
+      SENSOR_ID: ph001
+    ports:
+    - 8003:8003
+    depends_on:
+      esp32-sensors:
+        condition: service_started
+      tank-physics:
+        condition: service_healthy
+    restart: unless-stopped
+  salinity-sensor:
+    <<: *sensor-common
+    build:
+      context: .
+      dockerfile: sensors/salinity/Dockerfile.salinity
+    environment:
+      <<: *sensor-env
+      SENSOR_ID: salinity001
+    ports:
+    - 8004:8001
+    depends_on:
+      esp32-sensors:
+        condition: service_started
+      tank-physics:
+        condition: service_healthy
+    restart: unless-stopped
+  aerator-controller:
+    build:
+      context: ./actuators/aerator
+      dockerfile: Dockerfile.aerator
+    environment:
+      ORION: http://orion:1026
+      SERVICE: piscicultura
+      SERVICEPATH: /tanque01
+      AERATOR_ID: urn:ngsi-ld:Aerator:A001
+      ON_BELOW: '5.0'
+      OFF_AT: '6.5'
+      CONTROL_TOKEN: ${CONTROL_TOKEN:?Configure CONTROL_TOKEN in .env}
+    ports:
+    - 5001:5001
+    depends_on:
+      orion:
+        condition: service_started
+    restart: unless-stopped
+  water-pump-controller:
+    build:
+      context: ./actuators/waterPump
+      dockerfile: Dockerfile.wp
+    environment:
+      ORION: http://orion:1026
+      SERVICE: piscicultura
+      SERVICEPATH: /tanque01
+      PUMP_ID: urn:ngsi-ld:WaterPump:P001
+      STATION_ID: urn:ngsi-ld:WaterStation:WS001
+      LEVEL_ATTRIBUTE: waterLevel
+      ON_BELOW: '60'
+      OFF_AT: '80'
+      CONTROL_TOKEN: ${CONTROL_TOKEN:?Configure CONTROL_TOKEN in .env}
+    ports:
+    - 5002:5002
+    depends_on:
+      orion:
+        condition: service_started
+    restart: unless-stopped
+  feeder-controller:
+    build:
+      context: ./actuators/feeder
+      dockerfile: Dockerfile.feeder
+    environment:
+      ORION: http://orion:1026
+      SERVICE: piscicultura
+      SERVICEPATH: /tanque01
+      FEEDER_ID: urn:ngsi-ld:Feeder:F001
+      FISH_COUNT: '100'
+      AVERAGE_WEIGHT_G: '300'
+      RATION_PERCENT: '1.8'
+      FEEDINGS_PER_DAY: '2'
+      FEED_CAPACITY_G: '10000'
+      MAX_PORTION_G: '1000'
+      SIM_DAY_SECONDS: '86400'
+      MIN_OXYGEN: '5'
+      CONTROL_TOKEN: ${CONTROL_TOKEN:?Configure CONTROL_TOKEN in .env}
+    ports:
+    - 5003:5003
+    depends_on:
+      orion:
+        condition: service_started
+    restart: unless-stopped
+  esp32-actuators:
+    build:
+      context: ./actuators/shared/esp32_actuators
+      dockerfile: Dockerfile.esp32-actuators
+    environment:
+      APIKEY: pel220
+      CONTROL_TOKEN: ${CONTROL_TOKEN}
+      MQTT_HOST: mosquitto
+      MQTT_PORT: '1883'
+      DEVICE_ID: motor001
+      AERATOR_DEVICE_ID: aerator001
+      PUMP_DEVICE_ID: pump001
+      FEEDER_DEVICE_ID: feeder001
+      AERATOR_URL: http://aerator-controller:5001/execute
+      PUMP_URL: http://water-pump-controller:5002/execute
+      FEEDER_URL: http://feeder-controller:5003/execute
+      # Os controladores exigem X-Control-Token; sem ele /execute pode retornar 401.
+      EXECUTE_TOKEN: ${CONTROL_TOKEN:?Configure CONTROL_TOKEN in .env}
+      OBSERVATION_INTERVAL_SECONDS: "15"
+    depends_on:
+    - mosquitto
+    - aerator-controller
+    - water-pump-controller
+    - feeder-controller
+    restart: unless-stopped
+  aerator-subscription:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+    - ./fiware/provision_aerator_subscription.py:/app/provision_aerator_subscription.py:ro
+    command:
+    - python
+    - provision_aerator_subscription.py
+    environment:
+      ORION: http://orion:1026
+      SERVICE: piscicultura
+      SERVICEPATH: /tanque01
+    depends_on:
+    - aerator-controller
+    restart: 'no'
+  water-pump-subscription:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+    - ./fiware/provision_water_pump_subscription.py:/app/provision_water_pump_subscription.py:ro
+    command:
+    - python
+    - provision_water_pump_subscription.py
+    environment:
+      ORION: http://orion:1026
+      SERVICE: piscicultura
+      SERVICEPATH: /tanque01
+    depends_on:
+    - water-pump-controller
+    restart: 'no'
+  mysql-db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: '123'
+      MYSQL_ROOT_HOST: '%'
+    ports:
+    - 3306:3306
+    volumes:
+    - mysql-data:/var/lib/mysql
+    - ./mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent
+      interval: 10s
+      timeout: 5s
+      retries: 15
+  cygnus:
+    image: quay.io/fiware/cygnus-ngsi:3.11.0
+    environment:
+      CYGNUS_MYSQL_SERVICE_PORT: '5050'
+      CYGNUS_MYSQL_HOST: mysql-db
+      CYGNUS_MYSQL_PORT: '3306'
+      CYGNUS_MYSQL_USER: root
+      CYGNUS_MYSQL_PASS: '123'
+      CYGNUS_SERVICE_PORT: '5050'
+      CYGNUS_API_PORT: '5080'
+      CYGNUS_LOG_LEVEL: INFO
+    ports:
+    - 5050:5050
+    - 5080:5080
+    depends_on:
+      mysql-db:
+        condition: service_healthy
+    restart: unless-stopped
+  history-provisioner:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+    - ./fiware/provision_history.py:/app/provision_history.py:ro
+    command:
+    - python
+    - provision_history.py
+    environment:
+      ORION_URL: http://orion:1026
+      FIWARE_SERVICE: piscicultura
+      FIWARE_SERVICEPATH: /tanque01
+    depends_on:
+      cygnus:
+        condition: service_started
+      provisioner:
+        condition: service_completed_successfully
+      actuators-provisioner:
+        condition: service_completed_successfully
+    restart: 'no'
+  digital-twin:
+    build:
+      context: .
+      dockerfile: Dockerfile.digital-twin
+    ports:
+    - "8010:8010"
+    environment:
+      ORION_URL: http://orion:1026
+      FIWARE_SERVICE: piscicultura
+      FIWARE_SERVICEPATH: /tanque01
+      STATION_ID: urn:ngsi-ld:WaterStation:WS001
+      STATION_TYPE: WaterStation
+      MONGO_URL: mongodb://mongo-db:27017
+      MONGO_DATABASE: digital_twin
+      CALLBACK_URL: http://digital-twin:8010/notify
+      PORT: "8010"
+      POLL_SECONDS: "10"
+      MAX_GAP_SECONDS: "60"
+      RETRY_SECONDS: "60"
+      SENSOR_MAX_AGE_SECONDS: "90"
+      ACTUATOR_MAX_AGE_SECONDS: "90"
+      MAX_MANUAL_SECONDS: "86400"
+      CONTROL_TOKEN: ${CONTROL_TOKEN:?Configure CONTROL_TOKEN in .env}
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - "from urllib.request import urlopen; urlopen('http://localhost:8010/health', timeout=3)"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    depends_on:
+      mongo-db:
+        condition: service_healthy
+      orion:
+        condition: service_started
+    restart: unless-stopped
+  grafana:
+    image: grafana/grafana:10.4.0
+    ports:
+    - 3000:3000
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Configure GRAFANA_PASSWORD in
+        .env}
+    volumes:
+    - grafana-data:/var/lib/grafana
+    - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    - ./grafana/dashboards:/etc/grafana/dashboards:ro
+    depends_on:
+      mysql-db:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  mongo-data: null
+  mosquitto-data: null
+  mysql-data: null
+  grafana-data: null

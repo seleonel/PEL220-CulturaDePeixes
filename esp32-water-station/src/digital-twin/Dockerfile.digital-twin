@@ -1,0 +1,14 @@
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+COPY requirements-digital-twin.txt /app/requirements-digital-twin.txt
+RUN pip install --no-cache-dir -r /app/requirements-digital-twin.txt
+COPY digital_twin.py /app/digital_twin.py
+
+EXPOSE 8010
+# Um único worker mantém os RLocks, a arbitragem e o scheduler exclusivos.
+# Não use --reload ou múltiplos workers/replicas neste projeto.
+CMD ["uvicorn", "digital_twin:app", "--host", "0.0.0.0", "--port", "8010", "--workers", "1"]
